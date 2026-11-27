@@ -1,0 +1,361 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Dragones de Forja - Simulador del Juego de Mesa</title>
+  <link rel="stylesheet" href="styles.css" />
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Cinzel:wght@600;700;900&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+</head>
+<body>
+  <!-- HEADER BAR -->
+  <header class="top-bar">
+    <div class="brand">
+      <img src="insignia.png" alt="Dragones de Forja" class="brand-icon" />
+      <div>
+        <h1>DRAGONES DE FORJA</h1>
+        <span class="subtitle">Simulador Oficial del Juego de Mesa</span>
+      </div>
+    </div>
+
+    <div class="round-tracker" id="roundTracker">
+      <div class="round-pill" id="roundIndicator">Ronda 1 / 5</div>
+      <div class="phase-pill" id="phaseIndicator">Configuración</div>
+    </div>
+
+    <div class="top-actions">
+      <button type="button" class="btn btn-secondary btn-sm" id="btnToggleCardLegend" title="Mostrar u ocultar los textos de efecto en las cartas">
+        📜 Leyenda
+      </button>
+      <button class="btn btn-secondary btn-sm" id="btnSaveLoad" title="Guardar o Cargar Partida">
+        💾 Guardar / Cargar
+      </button>
+      <button class="btn btn-secondary btn-sm" id="btnElementWheel" title="Ver Rueda Elemental y Reglas">
+        🔥❄️⚡🌪️ Rueda y Reglas
+      </button>
+      <button class="btn btn-secondary btn-sm" id="btnNewGame">
+        🔄 Nueva Partida
+      </button>
+    </div>
+  </header>
+
+  <!-- SETUP MODAL / SCREEN -->
+  <section class="setup-screen" id="setupScreen">
+    <div class="setup-card">
+      <h2>Configurar Partida</h2>
+      <p class="setup-desc">
+        Construye y evoluciona tu dragón pieza a pieza durante <strong>5 rondas</strong> con tu <strong>Torso elemental</strong>. Enfréntate a los demás jugadores en duelos <strong>a primera sangre</strong> y consigue la mayor cantidad de <strong>Puntos de Botín (PB)</strong>.
+      </p>
+
+      <div class="form-group">
+        <label>Número de Jugadores (2 a 4):</label>
+        <div class="player-count-btns">
+          <button class="count-btn" data-count="2">2 Jugadores</button>
+          <button class="count-btn" data-count="3">3 Jugadores</button>
+          <button class="count-btn active" data-count="4">4 Jugadores</button>
+        </div>
+      </div>
+
+      <div class="players-setup-list" id="playersSetupList">
+        <!-- Populated by JS -->
+      </div>
+
+      <div style="display: flex; justify-content: center; margin-bottom: 0.75rem;">
+        <button type="button" class="btn btn-secondary btn-sm" id="btnToggleSetupDeckSummary">
+          📦 Ver composición del mazo ▼
+        </button>
+      </div>
+
+      <div class="rule-card hidden" id="setupDeckSummary" style="margin-bottom: 1.25rem; font-size: 0.82rem;">
+        <!-- Populated by JS with deck composition for 2, 3, or 4 players -->
+      </div>
+
+      <div class="setup-footer" style="gap: 0.75rem; flex-wrap: wrap;">
+        <button class="btn btn-primary btn-lg" id="btnStartGame">
+          ¡Comenzar Partida!
+        </button>
+        <button class="btn btn-secondary btn-lg" id="btnSetupLoadGame">
+          📂 Cargar Partida
+        </button>
+      </div>
+    </div>
+  </section>
+
+  <!-- MAIN GAME LAYOUT: 4 CORNER PLAYER QUADRANTS + CENTRAL ARENA -->
+  <main class="game-container quadrants-layout hidden" id="gameContainer">
+    <!-- LEFT QUADRANTS COLUMN: JUGADOR 1 (TOP-LEFT) & JUGADOR 4 (BOTTOM-LEFT) -->
+    <aside class="quadrants-side-col" id="leftQuadrantsCol">
+      <div class="panel player-quadrant" id="playerQuadrant_0"></div>
+      <div class="panel player-quadrant" id="playerQuadrant_3"></div>
+    </aside>
+
+    <!-- CENTRAL ZONE: TURN BANNER, ROUND DUELS, MARKET (DRAFT) / COMBAT ARENA & LOG -->
+    <section class="central-horizontal-zone" id="centralHorizontalZone">
+      <div class="central-status-row">
+        <!-- TURN BANNER & ROUND DUELS STRIP -->
+        <div class="central-status-main">
+          <div class="turn-banner" id="turnBanner">
+            <div class="turn-banner-left">
+              <span class="turn-badge" id="turnPlayerBadge">Turno de Jugador 1</span>
+              <span class="turn-instruction" id="turnInstruction">Escoge una carta del Montón 1.</span>
+            </div>
+            <div class="turn-banner-right" id="turnBannerActions">
+              <!-- Dynamic buttons -->
+            </div>
+          </div>
+
+          <div class="panel chimera-panel central-duels-bar hidden" id="chimeraPanel">
+            <div class="chimera-content" id="roundTorsosPanelContent">
+              <!-- Populated by JS with round rewards and circular matchups -->
+            </div>
+          </div>
+        </div>
+
+        <!-- COMPACT GAME LOG IN CENTRAL ZONE (MINIMIZED BY DEFAULT) -->
+        <div class="panel log-panel central-log-panel minimized" id="logPanel">
+          <div class="panel-header log-header-toggle" id="logHeaderToggle" title="Clic para desplegar o minimizar el registro de la partida">
+            <h3>📜 Registro (R<span id="chimeraLevelBadge">1</span>/5)</h3>
+            <div class="log-latest-preview" id="logLatestPreview">Esperando inicio de partida...</div>
+            <button type="button" class="btn btn-secondary btn-sm log-toggle-btn" id="btnToggleLog">➕ Mostrar</button>
+          </div>
+          <div class="game-log" id="gameLog"></div>
+        </div>
+      </div>
+
+      <!-- GUARDIAN REVEAL VIEW (UNUSED/HIDDEN) -->
+      <div class="guardian-reveal-view hidden" id="guardianRevealView"></div>
+
+      <!-- DRAFT VIEW (MARKET) -->
+      <div class="draft-view" id="draftView">
+        <div class="piles-container horizontal-piles" id="pilesContainer">
+          <!-- 3 Piles rendered by JS -->
+        </div>
+      </div>
+
+      <!-- COMBAT VIEW (CENTRAL ARENA) -->
+      <div class="combat-view hidden" id="combatView">
+        <div class="initiative-banner" id="initiativeBanner">
+          <!-- Shows who attacks first and bets -->
+        </div>
+
+        <!-- COMBAT STAGE AREA -->
+        <div class="combat-stage" id="combatStage">
+          <!-- Populated dynamically per combat step -->
+        </div>
+      </div>
+
+      <!-- GAME OVER / TIEBREAKER VIEW -->
+      <div class="gameover-view hidden" id="gameoverView">
+        <!-- Populated at end of game -->
+      </div>
+    </section>
+
+    <!-- RIGHT QUADRANTS COLUMN: JUGADOR 2 (TOP-RIGHT) & JUGADOR 3 (BOTTOM-RIGHT) -->
+    <aside class="quadrants-side-col" id="rightQuadrantsCol">
+      <div class="panel player-quadrant" id="playerQuadrant_1"></div>
+      <div class="panel player-quadrant" id="playerQuadrant_2"></div>
+    </aside>
+  </main>
+
+  <!-- MODAL: WILDCARD REDEEM (CANJEAR 3 COMODINES) -->
+  <div class="modal-backdrop hidden" id="wildcardModal">
+    <div class="modal-card">
+      <div class="modal-header">
+        <h3>🃏 Canjear 3 Comodines</h3>
+        <button class="btn-close" id="btnCloseWildcardModal">✕</button>
+      </div>
+      <p class="modal-desc">Elige la carta exacta que deseas forjar y equipar en tu dragón:</p>
+      <div class="wildcard-picker-grid" id="wildcardPickerGrid">
+        <!-- Populated by JS -->
+      </div>
+    </div>
+  </div>
+
+  <!-- MODAL: ELEMENTAL WHEEL & RULES -->
+  <div class="modal-backdrop hidden" id="rulesModal">
+    <div class="modal-card modal-lg">
+      <div class="modal-header">
+        <h3>📖 Rueda Elemental y Reglas Rápidas</h3>
+        <button class="btn-close" id="btnCloseRulesModal">✕</button>
+      </div>
+      <div class="rules-modal-body">
+        <div class="element-wheel-box">
+          <h4>🔄 La Rueda de Debilidades Elementales</h4>
+          <div class="wheel-diagram">
+            <span class="el-pill fire">🔥 Fuego</span>
+            <span class="wheel-arrow">vence a ➔</span>
+            <span class="el-pill ice">❄️ Hielo</span>
+            <span class="wheel-arrow">vence a ➔</span>
+            <span class="el-pill lightning">⚡ Rayo</span>
+            <span class="wheel-arrow">vence a ➔</span>
+            <span class="el-pill wind">🌪️ Viento</span>
+            <span class="wheel-arrow">vence a ➔</span>
+            <span class="el-pill fire">🔥 Fuego</span>
+          </div>
+          <ul class="rules-list">
+            <li><strong>Ventaja (Ataque y Defensa):</strong> Cada éxito obtenido en esos dados vale <strong>x2</strong> (2 Impactos o 2 Bloqueos). Éxito base: 4, 5 o 6.</li>
+            <li><strong>Desventaja (Ataque y Defensa):</strong> Ataque/defensa débil. El éxito base requiere <strong>5 o 6</strong> (y vale 1).</li>
+            <li><strong>Neutro / Opuestos (Fuego-Rayo, Hielo-Viento) / Mismo Elemento:</strong> Éxito base en <strong>4, 5 o 6</strong> (vale 1).</li>
+          </ul>
+        </div>
+
+        <div class="rules-grid-2col">
+          <div class="rule-card">
+            <h4>🎲 Dificultad de la Tirada y Explosión de 6s</h4>
+            <ul>
+              <li><strong>Dados Base del Torso:</strong> Tu Torso otorga siempre <strong>1 dado Neutro base de Ataque</strong> y <strong>1 dado Neutro base de Defensa</strong>.</li>
+              <li><strong>Normal (x1 dados):</strong> Éxito con 4, 5, 6 (5, 6 en desventaja).</li>
+              <li><strong>Difícil (x2 dados):</strong> +1 dado por cada dado. El umbral sube +2 (éxito solo con <strong>6</strong>; en desventaja falla siempre).</li>
+              <li><strong>Explosión con un 6 (💥6):</strong> Al sacar un 6 (hasta el límite de explosiones que otorguen tus Garras en Ataque o tus Colas en Defensa), obtienes siempre <strong>+1 dado Neutro extra</strong>.</li>
+            </ul>
+          </div>
+          <div class="rule-card">
+            <h4>🔒 Afianzar y Duelos a Primera Sangre</h4>
+            <ul>
+              <li><strong>1 Torso Elemental por Jugador:</strong> Al inicio de la partida se asigna <strong>1 Torso elemental</strong> (Fuego, Hielo, Rayo o Viento; no existe Torso Neutro). En el Mercado puedes pagar <strong>4 Gemas</strong> para cambiarlo por otro elemento.</li>
+              <li><strong>Límite de 3 Partes y Afianzar:</strong> Todas las zonas (Cabeza, Garras, Alas, Cola y Piel) admiten hasta <strong>3 partes</strong>. Al juntar 3 copias iguales en cualquiera de ellas (o combinando opcionalmente Cabezas/Colas elementales con Neutras), se fusionan en 1 pieza <strong>Afianzada ★x3</strong>.</li>
+              <li><strong>Emparejamientos e Iniciativa:</strong> En cada ronda se disputan los duelos en cadena: <strong>J1 vs J2</strong>, <strong>J2 vs J3</strong>, <strong>J3 vs J4</strong> y <strong>J4 vs J1</strong>. El Dragón con más iniciativa (Alas) ataca primero; en caso de empate en iniciativa, <strong>ambos dragones atacan simultáneamente</strong> y gana el combate el que cause más daño en el asalto.</li>
+              <li><strong>Duelo a Primera Sangre y Desgaste de Piel:</strong> Gana quien logre infligir daño neto (si tras <strong>5 asaltos / 5 ataques de cada dragón</strong> ninguno gana, el combate queda en <strong>tablas</strong> y nadie recibe recompensa). Cada impacto bloqueado sin recibir daño neto debilita <strong>1 Piel</strong> durante el resto de ese combate (la Cola nunca se debilita).</li>
+              <li><strong>Recompensas del Vencedor según Asalto:</strong>
+                <br/>• <strong>Rondas 1 y 2:</strong> Asalto 1: <strong>2 <img src="botin.png" class="gem-icon" alt="Botín" /> + 1 <img src="gema.png" class="gem-icon" alt="Gema" /></strong> | Asalto 2: <strong>1 <img src="botin.png" class="gem-icon" alt="Botín" /></strong> | Asalto 3+: <strong>1 <img src="gema.png" class="gem-icon" alt="Gema" /></strong>.
+                <br/>• <strong>Rondas 3 y 4:</strong> Asalto 1: <strong>3 <img src="botin.png" class="gem-icon" alt="Botín" /> + 2 <img src="gema.png" class="gem-icon" alt="Gema" /></strong> | Asalto 2: <strong>2 <img src="botin.png" class="gem-icon" alt="Botín" /> + 1 <img src="gema.png" class="gem-icon" alt="Gema" /></strong> | Asalto 3+: <strong>1 <img src="botin.png" class="gem-icon" alt="Botín" /></strong>.
+                <br/>• <strong>Ronda 5:</strong> Asalto 1: <strong>4 <img src="botin.png" class="gem-icon" alt="Botín" /> + 3 <img src="gema.png" class="gem-icon" alt="Gema" /></strong> | Asalto 2: <strong>2 <img src="botin.png" class="gem-icon" alt="Botín" /> + 1 <img src="gema.png" class="gem-icon" alt="Gema" /></strong> | Asalto 3+: <strong>1 <img src="botin.png" class="gem-icon" alt="Botín" /></strong>.
+              </li>
+            </ul>
+          </div>
+        </div>
+
+        <div class="rules-grid-2col" style="margin-top: 1rem;">
+          <div class="rule-card">
+            <h4>🎭 Cómo Funcionan las Apuestas en Combate</h4>
+            <ul>
+              <li><strong>Obligatoria para espectadores con vida:</strong> Antes de cada duelo entre dos jugadores, el resto de jugadores vivos que no participan en ese duelo deben apostar en secreto, incluso si tienen <strong>0 Gemas</strong>.</li>
+              <li><strong>Qué se apuesta:</strong> Debes pronosticar <strong>quién ganará el duelo</strong> y <strong>en cuántos asaltos</strong> (<strong>1</strong>, <strong>2</strong> o <strong>3+ asaltos</strong>).</li>
+              <li><strong>Si aciertas el ganador:</strong> Ganas <strong>+1 <img src="gema.png" class="gem-icon" alt="Gema" /> Gema</strong>.</li>
+              <li><strong>Si además aciertas el número de asaltos:</strong> Ganas <strong>+1 <img src="gema.png" class="gem-icon" alt="Gema" /> Gema extra</strong> (total <strong>+2 Gemas</strong>).</li>
+              <li><strong>Si fallas el ganador:</strong> Pierdes <strong>1 <img src="gema.png" class="gem-icon" alt="Gema" /> Gema</strong> (o pierdes <strong>1 ❤️ PV</strong> si apostaste teniendo 0 Gemas).</li>
+            </ul>
+          </div>
+          <div class="rule-card">
+            <h4>🔥 Daño Directo y Eliminación a 0 PV</h4>
+            <ul>
+              <li><strong>Daño Directo a los PV:</strong> En combate, cualquier daño neto no bloqueado por la Piel ni por los dados de Defensa se resta directamente de tus <strong>PV</strong> (no se pueden sacrificar piezas equipadas para evitar daño).</li>
+              <li><strong>Caer a 0 PV (Cualquier Ronda):</strong> Si llegas a <strong>0 PV</strong> en cualquier ronda, quedas <strong>eliminado de la partida</strong> (ya no participas en más mercados, apuestas ni combates), pero conservas tus <strong>Puntos de Botín (PB)</strong> y aún puedes ganar la partida si al terminar las rondas (o si todos quedan eliminados) sigues siendo quien más PB tiene.</li>
+            </ul>
+          </div>
+        </div>
+
+        <div class="element-wheel-box" style="margin-top: 1rem;">
+          <h4><img src="gema.png" class="gem-icon" alt="Gema" /> Las Gemas (3 Iniciales por Jugador)</h4>
+          <ul class="rules-list">
+            <li><strong>Cómo conseguirlas:</strong>
+              <strong>Paso en el Mercado:</strong> Si en tu turno del Draft decides no comprar ninguna pieza, ganas <strong>+2 Gemas</strong>. •
+              <strong>Acertar Apuestas en Combate:</strong> Ganas <strong>+1 Gema</strong> por acertar el ganador del duelo y <strong>+1 Gema extra</strong> si también aciertas los asaltos. •
+              <strong>Vencer Duelos:</strong> Según la ronda y el asalto en que consigas la primera sangre.
+            </li>
+            <li><strong>1. Disputar una Carta («¡La disputo!», desde 1 <img src="gema.png" class="gem-icon" alt="Gema" />):</strong> En el Mercado, cuando el jugador activo elige una carta del montón, cualquier otro jugador que aún no haya elegido en ese montón puede interrumpir diciendo <strong>«¡La disputo!»</strong> y ofreciendo <strong>1 Gema</strong>. Siguiendo el orden de turno, el resto de jugadores (incluido el jugador activo) pueden pasar o superar la oferta con más gemas. Quien haga la puja más alta se queda la carta y <strong>entrega esas gemas directamente al jugador al que se la quitó</strong> (si el propio jugador activo sobrepuja para proteger su carta, esas gemas van a la banca). El jugador que perdió su carta elige inmediatamente otra carta disponible del montón y los demás recuperan sus gemas no ganadoras.</li>
+            <li><strong>2. Renovar el Mercado (1 <img src="gema.png" class="gem-icon" alt="Gema" />):</strong> En tu turno del Mercado, pagas 1 Gema para descartar las cartas actuales del montón y robar nuevas (pueden salir las mismas).</li>
+            <li><strong>3. Relanzar Dados en Combate (1 <img src="gema.png" class="gem-icon" alt="Gema" />):</strong> Durante tus tiradas de ataque o defensa, pagas 1 Gema para relanzar 1 dado que haya fallado.</li>
+            <li><strong>4. Cambiar de Torso en el Mercado (4 <img src="gema.png" class="gem-icon" alt="Gema" />):</strong> Durante la fase de Mercado puedes pagar <strong>4 Gemas</strong> para elegir y cambiar el Torso elemental de tu dragón (Fuego, Hielo, Rayo o Viento).</li>
+          </ul>
+        </div>
+
+        <div class="element-wheel-box" style="margin-top: 1rem; margin-bottom: 0;">
+          <h4>🃏 Composición de los Mazos Físicos</h4>
+          <ul class="rules-list">
+            <li><strong>2 Jugadores (100 cartas de Dragón):</strong> 4 Cabezas de cada elemento (20), 4 Colas de cada elemento (20), 20 Garras, 20 Piel, 20 Alas.</li>
+            <li><strong>3 Jugadores (125 cartas de Dragón):</strong> 5 Cabezas de cada elemento (25), 5 Colas de cada elemento (25), 5 Garras, 25 Piel, 25 Alas.</li>
+            <li><strong>4 Jugadores (150 cartas de Dragón):</strong> 6 Cabezas de cada elemento (30), 6 Colas de cada elemento (30), 30 Garras, 30 Piel, 30 Alas.</li>
+            <li><strong>Torsos Elementales (Fuego, Hielo, Rayo y Viento):</strong> Se asigna <strong>1 Torso elemental</strong> a cada jugador al inicio de la partida (no existe Torso Neutro). En el Mercado puedes pagar 4 Gemas para cambiar tu Torso a elección.</li>
+          </ul>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- MODAL: REPLACE / OVERFLOW SLOT OR ARSENAL -->
+  <div class="modal-backdrop hidden" id="slotFullModal">
+    <div class="modal-card">
+      <div class="modal-header">
+        <h3 id="slotFullTitle">Zona Completa</h3>
+        <button class="btn-close" id="btnCloseSlotFullModal">✕</button>
+      </div>
+      <p class="modal-desc" id="slotFullDesc"></p>
+      <div class="slot-replace-options" id="slotReplaceOptions"></div>
+    </div>
+  </div>
+
+  <!-- MODAL: SAVE / LOAD GAME -->
+  <div class="modal-backdrop hidden" id="saveLoadModal">
+    <div class="modal-card modal-lg">
+      <div class="modal-header">
+        <h3>💾 Guardar / Cargar Partida</h3>
+        <button class="btn-close" id="btnCloseSaveLoadModal">✕</button>
+      </div>
+      <div class="rules-modal-body">
+        <p class="modal-desc" style="margin-bottom: 0.9rem;">
+          Guarda tu partida en una de las ranuras del navegador o descárgala como archivo <code>.json</code> para conservarla o compartirla.
+        </p>
+
+        <div id="saveLoadFeedback" class="save-feedback hidden"></div>
+
+        <h4 style="color: var(--accent-gold); margin-bottom: 0.6rem; font-size: 0.95rem;">🗄️ Ranuras de Guardado en el Navegador</h4>
+        <div class="save-slots-list" id="saveSlotsList">
+          <!-- Populated by JS -->
+        </div>
+
+        <div class="save-file-section">
+          <h4 style="color: var(--accent-gold); margin-bottom: 0.5rem; font-size: 0.95rem;">📁 Archivo en Disco (.json)</h4>
+          <div class="save-file-actions">
+            <button class="btn btn-secondary btn-sm" id="btnExportSaveFile">
+              ⬇️ Descargar Partida Actual (.json)
+            </button>
+            <button class="btn btn-secondary btn-sm" id="btnImportSaveFile">
+              ⬆️ Cargar desde Archivo (.json)
+            </button>
+            <input type="file" id="saveFileInput" accept=".json,application/json" class="hidden" />
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- GLOBAL SVG COLOR TINT FILTERS FOR PLAYER COLORS (0=ROJO, 1=AZUL, 2=VERDE, 3=MORADO) -->
+  <svg width="0" height="0" style="position:absolute;pointer-events:none;opacity:0;" aria-hidden="true">
+    <defs>
+      <filter id="playerGemTint_0" color-interpolation-filters="sRGB">
+        <feColorMatrix type="matrix" values="
+          0.42 0.88 0.22 0 0.06
+          0.07 0.16 0.04 0 0
+          0.07 0.16 0.04 0 0
+          0    0    0    1 0" />
+      </filter>
+      <filter id="playerGemTint_1" color-interpolation-filters="sRGB">
+        <feColorMatrix type="matrix" values="
+          0.07 0.15 0.04 0 0
+          0.18 0.42 0.10 0 0.02
+          0.42 0.92 0.24 0 0.08
+          0    0    0    1 0" />
+      </filter>
+      <filter id="playerGemTint_2" color-interpolation-filters="sRGB">
+        <feColorMatrix type="matrix" values="
+          0.06 0.14 0.03 0 0
+          0.38 0.86 0.22 0 0.05
+          0.16 0.36 0.09 0 0.02
+          0    0    0    1 0" />
+      </filter>
+      <filter id="playerGemTint_3" color-interpolation-filters="sRGB">
+        <feColorMatrix type="matrix" values="
+          0.30 0.66 0.16 0 0.05
+          0.09 0.22 0.05 0 0
+          0.42 0.94 0.24 0 0.08
+          0    0    0    1 0" />
+      </filter>
+    </defs>
+  </svg>
+
+  <script src="game.js"></script>
+</body>
+</html>

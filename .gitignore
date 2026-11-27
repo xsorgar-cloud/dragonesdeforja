@@ -1,0 +1,6 @@
+# Archivos de trabajo / fuentes pesadas y copias de seguridad locales
+*.psd
+*.docx
+~$*
+backup_v1/
+Nueva carpeta/
