@@ -3081,16 +3081,16 @@ function getTotalRollHits(rollObj) {
   return rollObj.dice.reduce((sum, d) => sum + d.hits, 0);
 }
 
-// Uso Oficial de Gema #3: Relanzar Dados en Combate pagando 1 Gema (del actor activo en este paso)
+// Uso Oficial de Gema #3: Relanzar Dados en Combate pagando 2 Gemas (del actor activo en este paso)
 function rerollSingleDie(dieId) {
   const player = state.players[state.combat.playerIndex];
   const rollObj = state.combat.currentRoll;
   if (!player || !rollObj) return;
 
   const die = rollObj.dice.find(d => d.id === dieId);
-  if (!die || die.hits > 0 || player.gems < 1) return;
+  if (!die || die.hits > 0 || player.gems < 2) return;
 
-  consumePlayerGems(player, 1);
+  consumePlayerGems(player, 2);
 
   const oldVal = die.value;
   die.prevValue = oldVal;
@@ -3108,12 +3108,12 @@ function rerollSingleDie(dieId) {
     state.combat.lastBonusDieIds = [];
   }
 
-  const gemMsg = `<img src="gema.png" class="gem-icon" alt="Gema" />🎲 <strong>${player.name}</strong> pagó <strong>1 Gema</strong> para relanzar un dado fallado (${oldVal} ➔ ${die.value}). Quedan ${player.gems} <img src="gema.png" class="gem-icon" alt="Gema" />.`;
+  const gemMsg = `<img src="gema.png" class="gem-icon" alt="Gema" />🎲 <strong>${player.name}</strong> pagó <strong>2 Gemas</strong> para relanzar un dado fallado (${oldVal} ➔ ${die.value}). Quedan ${player.gems} <img src="gema.png" class="gem-icon" alt="Gema" />.`;
   state.combat.combatLogNotes.push(
     renderPlayerTokenOverlay(
       player.id,
-      `<span class="vb-top">🎲</span><span class="vb-bot">-1 <img src="gema.png" class="v-gem" alt="Gema" /></span>`,
-      `${player.name} relanzó dado con Gema (${oldVal} ➔ ${die.value})`
+      `<span class="vb-top">🎲</span><span class="vb-bot">-2 <img src="gema.png" class="v-gem" alt="Gema" /></span>`,
+      `${player.name} relanzó dado con 2 Gemas (${oldVal} ➔ ${die.value})`
     )
   );
   addLog(gemMsg);
@@ -3122,7 +3122,7 @@ function rerollSingleDie(dieId) {
     state.combat.aiPendingRerollDieId = evaluateNextAIGemReroll();
   }
   renderAll();
-  triggerQuadrantActionFx(player.id, 'forge', '🎲 -1 Gema (Relanzar)');
+  triggerQuadrantActionFx(player.id, 'forge', '🎲 -2 Gemas (Relanzar)');
 }
 
 // Uso Oficial de Gema #4: Consumir 1 Gema durante el combate para recuperar +2 PV
@@ -3876,14 +3876,14 @@ function evaluateNextAIGemReroll() {
     const currentHits = getTotalRollHits(state.combat.currentRoll);
     const missingHits = targetHitsToWin - currentHits;
     const isAssaultOne = (state.combat.rollCount || 1) === 1;
-    const maxRerollsAllowed = (isAssaultOne && attacker.gems >= 3) ? 2 : 1;
+    const maxRerollsAllowed = (isAssaultOne && attacker.gems >= 5) ? 2 : 1;
     const rerollsSoFar = state.combat.aiRerollsInCurrentStep || 0;
 
     if (
       rerollsSoFar < maxRerollsAllowed &&
-      attacker.gems > 1 &&
+      attacker.gems >= 2 &&
       missingHits > 0 &&
-      (currentHits === defStats.skinBlock || (missingHits === 1 && attacker.gems >= 2))
+      ((currentHits === defStats.skinBlock && attacker.gems >= 3) || (missingHits === 1 && attacker.gems >= 3) || (isAssaultOne && missingHits === 1 && attacker.gems >= 2))
     ) {
       const bestMiss = getBestFailedDieToRerollForAI(state.combat.currentRoll);
       if (bestMiss) return bestMiss.id;
@@ -3897,17 +3897,18 @@ function evaluateNextAIGemReroll() {
     const leavesCriticalHp = (defender.hp - remDmg) <= 2;
     const isLastRound = state.round >= 5;
 
-    // Como caer a 0 PV elimina en cualquier ronda, si el golpe es letal el Bot gasta todas las gemas que tenga para intentar sobrevivir
+    // Como caer a 0 PV elimina en cualquier ronda, si el golpe es letal el Bot gasta todas las gemas que pueda (2 por relanzamiento) para intentar sobrevivir
+    const affordableRerolls = Math.floor(defender.gems / 2);
     const maxRerollsAllowed = isLethalHit
-      ? defender.gems
-      : ((leavesCriticalHp || isLastRound) ? Math.min(3, defender.gems) : Math.min(2, Math.max(0, defender.gems - 1)));
+      ? affordableRerolls
+      : ((leavesCriticalHp || isLastRound) ? Math.min(2, affordableRerolls) : Math.min(1, Math.floor(Math.max(0, defender.gems - 1) / 2)));
     const rerollsSoFar = state.combat.aiRerollsInCurrentStep || 0;
 
     if (
       rerollsSoFar < maxRerollsAllowed &&
       remDmg > 0 &&
-      defender.gems >= 1 &&
-      (isLethalHit || leavesCriticalHp || remDmg === 1 || (remDmg <= 2 && defender.gems >= 3) || isLastRound)
+      defender.gems >= 2 &&
+      (isLethalHit || leavesCriticalHp || remDmg === 1 || (remDmg <= 2 && defender.gems >= 4) || isLastRound)
     ) {
       const bestMiss = getBestFailedDieToRerollForAI(state.combat.currentRoll);
       if (bestMiss) return bestMiss.id;
@@ -6179,7 +6180,7 @@ function renderRolledPoolBarIntoContainer(containerEl, rollObj, explodeCap, canF
       return `<span class="die-rel-badge adv hit-score-badge">${hitIcon.repeat(d.hits)}</span>`;
     }
     if (canGemReroll) {
-      return `<span class="die-rel-badge dis">🔄 1<img src="gema.png" class="gem-icon" alt="Gema" /></span>`;
+      return `<span class="die-rel-badge dis">🔄 2<img src="gema.png" class="gem-icon" alt="Gema" /></span>`;
     }
     return `<span class="die-rel-badge neu">Fallo</span>`;
   };
@@ -6201,11 +6202,11 @@ function renderRolledPoolBarIntoContainer(containerEl, rollObj, explodeCap, canF
     token.dataset.dieId = d.id;
     token.className = `visual-die-token ${isRollingNow ? `${getPreRelClass(d)} die-flip-anim` : getFinalRelClass(d)} ${canRerollThisDie ? 'clickable-reroll-die' : ''}`;
     token.title = canRerollThisDie
-      ? `${d.source} (${elInfo.name}: sacó ${d.value}) — Clic para pagar 1 Gema y relanzar`
+      ? `${d.source} (${elInfo.name}: sacó ${d.value}) — Clic para pagar 2 Gemas y relanzar`
       : `${d.source} (${elInfo.name}: sacó ${d.value})`;
     token.innerHTML = `
       ${d.isBonus ? '<span class="die-exploded-tag">💥Extra</span>' : ''}
-      ${d.wasRerolled ? `<span class="die-rerolled-tag" title="Relanzado con 1 Gema (había sacado ${d.prevValue})">🔄Reroll</span>` : ''}
+      ${d.wasRerolled ? `<span class="die-rerolled-tag" title="Relanzado con 2 Gemas (había sacado ${d.prevValue})">🔄Reroll</span>` : ''}
       <div class="die-svg-slot">${renderColoredDieSvg(d.element, initialFace, 42)}</div>
       <div class="die-badge-slot">${isRollingNow ? getRollingBadgeHtml(d) : getFinalBadgeHtml(d)}</div>
     `;
@@ -6224,7 +6225,7 @@ function renderRolledPoolBarIntoContainer(containerEl, rollObj, explodeCap, canF
     token.className = `visual-die-token ${getFinalRelClass(d)} ${canRerollThisDie ? 'clickable-reroll-die' : ''}`;
     token.style.animationDelay = '';
     token.title = canRerollThisDie
-      ? `${d.source} (${elInfo.name}: sacó ${d.value}) — Clic para pagar 1 Gema y relanzar`
+      ? `${d.source} (${elInfo.name}: sacó ${d.value}) — Clic para pagar 2 Gemas y relanzar`
       : `${d.source} (${elInfo.name}: sacó ${d.value})`;
     const svgSlot = token.querySelector('.die-svg-slot');
     if (svgSlot) svgSlot.innerHTML = renderColoredDieSvg(d.element, d.value, 42);
@@ -6574,7 +6575,7 @@ function renderCombatView() {
   stage.classList.toggle('stage-defense', isDefenseStage);
   const diffNames = { NORMAL: 'Normal', HARD: 'Difícil' };
   const canUseFreeReroll = false;
-  const canUseGemReroll = !player.isAI && player.gems > 0;
+  const canUseGemReroll = !player.isAI && player.gems >= 2;
 
   if (step === 'BETTING') {
     const queue = state.combat.betting?.queue || [];
@@ -6976,7 +6977,7 @@ function renderDiceIntoTray(trayEl, rollObj, canFreeReroll, canGemReroll) {
     if (canFreeReroll) {
       dieTitle = 'Clic para gastar 1 Relanzamiento gratuito en este dado';
     } else if (canGemReroll && d.hits === 0) {
-      dieTitle = 'Clic para pagar 1 Gema y relanzar este dado fallado';
+      dieTitle = 'Clic para pagar 2 Gemas y relanzar este dado fallado';
     }
 
     const div = document.createElement('div');
@@ -6989,7 +6990,7 @@ function renderDiceIntoTray(trayEl, rollObj, canFreeReroll, canGemReroll) {
       <div class="die-meta">
         ${d.hits > 0
           ? `<strong style="color:#4ade80;">+${d.hits} Éxito</strong>`
-          : (canGemReroll ? 'Fallo (🔄1<img src="gema.png" class="gem-icon" alt="Gema" />)' : 'Fallo')}
+          : (canGemReroll ? 'Fallo (🔄2<img src="gema.png" class="gem-icon" alt="Gema" />)' : 'Fallo')}
       </div>
     `;
     if (canRerollThisDie) {
