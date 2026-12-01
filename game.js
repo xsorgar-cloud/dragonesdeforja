@@ -278,6 +278,7 @@ function createPlayer(cfg, idx) {
     eliminated: false,
     pb: 0,
     gems: 3,
+    gemsSpent: 0,
     rerolls: 0,
     wildcards: 0,
     discardedParts: 0,
@@ -296,6 +297,15 @@ function createPlayer(cfg, idx) {
 }
 
 const TORSO_ELEMENTS = ['fuego', 'hielo', 'rayo', 'viento'];
+
+function consumePlayerGems(player, amount) {
+  if (!player || !amount || amount <= 0) return 0;
+  const current = Math.max(0, Number(player.gems) || 0);
+  const actual = Math.min(current, amount);
+  player.gems = Math.max(0, current - actual);
+  player.gemsSpent = (Number(player.gemsSpent) || 0) + actual;
+  return actual;
+}
 
 function ensureAllPlayersHaveTorsos() {
   const buildTorsoDeck = () => {
@@ -610,6 +620,99 @@ function createCardFromCatalogKey(key) {
 // ============================================================================
 // EQUIPAR Y AFIANZAR CARTAS (FUSIÓN DE 3 COPIAS IGUALES)
 // ============================================================================
+const activeAfianzarSpinUids = new Set();
+let pendingAfianzarSpinQueue = [];
+let pendingAfianzarSpinScheduled = false;
+
+function clearActiveAfianzarSpinFx() {
+  pendingAfianzarSpinQueue = [];
+  pendingAfianzarSpinScheduled = false;
+  activeAfianzarSpinUids.clear();
+  document.querySelectorAll('.afianzar-flip-overlay').forEach(el => el.remove());
+}
+
+function queueAfianzarCardSpinFx(playerIdx, lockedCard) {
+  if (!lockedCard || lockedCard.uid == null) return;
+  pendingAfianzarSpinQueue.push({
+    playerIdx,
+    cardUid: String(lockedCard.uid),
+    img: lockedCard.img,
+    name: lockedCard.name
+  });
+}
+
+function schedulePendingAfianzarSpinFx() {
+  if (pendingAfianzarSpinScheduled || pendingAfianzarSpinQueue.length === 0) return;
+  pendingAfianzarSpinScheduled = true;
+
+  requestAnimationFrame(() => {
+    pendingAfianzarSpinScheduled = false;
+    const items = pendingAfianzarSpinQueue.splice(0);
+
+    items.forEach(item => {
+      const cardEl = document.querySelector(`.equipped-card[data-card-uid="${item.cardUid}"]`);
+      if (!cardEl) return;
+
+      const rect = cardEl.getBoundingClientRect();
+      if (rect.width <= 0 || rect.height <= 0) {
+        cardEl.classList.remove('afianzar-spin-placeholder');
+        return;
+      }
+
+      activeAfianzarSpinUids.add(item.cardUid);
+      cardEl.classList.add('afianzar-spin-placeholder');
+
+      // Calcular ajuste suave si al ampliar a 2.15× la carta se acercase demasiado al borde de la ventana
+      const targetScale = 2.15;
+      const halfExtraW = (rect.width * (targetScale - 1)) / 2;
+      const halfExtraH = (rect.height * (targetScale - 1)) / 2;
+      const pad = 12;
+      let nudgeX = 0;
+      let nudgeY = 0;
+      if (rect.left - halfExtraW < pad) {
+        nudgeX = pad - (rect.left - halfExtraW);
+      } else if (rect.right + halfExtraW > window.innerWidth - pad) {
+        nudgeX = (window.innerWidth - pad) - (rect.right + halfExtraW);
+      }
+      if (rect.top - halfExtraH < pad) {
+        nudgeY = pad - (rect.top - halfExtraH);
+      } else if (rect.bottom + halfExtraH > window.innerHeight - pad) {
+        nudgeY = (window.innerHeight - pad) - (rect.bottom + halfExtraH);
+      }
+
+      const overlay = document.createElement('div');
+      overlay.className = 'afianzar-flip-overlay';
+      overlay.style.left = `${rect.left}px`;
+      overlay.style.top = `${rect.top}px`;
+      overlay.style.width = `${rect.width}px`;
+      overlay.style.height = `${rect.height}px`;
+      overlay.innerHTML = `
+        <div class="afianzar-flip-scale-wrap" style="--nudge-x: ${nudgeX.toFixed(1)}px; --nudge-y: ${nudgeY.toFixed(1)}px;">
+          <div class="afianzar-flip-inner">
+            <div class="afianzar-flip-face afianzar-flip-front">
+              <span class="locked-badge">★x3</span>
+              <img src="${item.img}" alt="${item.name}" />
+            </div>
+            <div class="afianzar-flip-face afianzar-flip-back">
+              <img src="back2.png" alt="Reverso" />
+            </div>
+          </div>
+        </div>
+      `;
+      document.body.appendChild(overlay);
+
+      setTimeout(() => {
+        if (overlay.parentNode) overlay.remove();
+        activeAfianzarSpinUids.delete(item.cardUid);
+        const liveCardEl = document.querySelector(`.equipped-card[data-card-uid="${item.cardUid}"]`);
+        if (liveCardEl) {
+          liveCardEl.classList.remove('afianzar-spin-placeholder');
+        }
+      }, 1380);
+    });
+  });
+}
+
 function canAutoAfianzarOnEquip(player, newCard) {
   // En todas las zonas (Alas, Cabeza, Garras, Piel y Cola): si ya tiene 2 copias inestables del mismo key,
   // la 3ª copia se fusiona en 1 carta afianzada, por lo que no requiere hueco nuevo extra.
@@ -653,6 +756,7 @@ function checkAndApplyAfianzar(player, slotName) {
 
       addLog(`🔒✨ <strong>${player.name}</strong> afianzó 3× <strong>${sample.name}</strong> en una pieza <strong>Afianzada ★x3</strong>.`);
       triggerQuadrantActionFx(player.id, 'forge', `🔒✨ ¡${sample.name} ★x3!`);
+      queueAfianzarCardSpinFx(player.id, lockedCard);
       return true;
     }
   }
@@ -786,6 +890,7 @@ function executeNeutralAfianzarRecipe(player, recipe, extraNewCard = null) {
 
   addLog(`🔒✨ <strong>${player.name}</strong> afianzó <strong>${catalogItem.name} ★</strong> combinando ${elemUsed}× <strong>${catalogItem.name}</strong> + ${neutUsed}× <strong>${recipe.neutralName}</strong>.`);
   triggerQuadrantActionFx(player.id, 'forge', `🔒✨ ¡${catalogItem.name} ★x3!`);
+  queueAfianzarCardSpinFx(player.id, lockedCard);
   return true;
 }
 
@@ -1147,7 +1252,7 @@ function executePlayerTorsoSwap(player, newTorsoKey, skipRender = false) {
   if (!newTorsoKey || newTorsoKey === oldTorsoKey || !adjacentElements.includes(newTorsoKey) || player.gems < 4) return;
   const oldInfo = ELEMENTS[oldTorsoKey] || ELEMENTS.fuego;
   const newInfo = ELEMENTS[newTorsoKey] || ELEMENTS.fuego;
-  player.gems -= 4;
+  consumePlayerGems(player, 4);
   player.torso = newTorsoKey;
   player.torsos = [newTorsoKey];
   state.draft.lastTorsoSwapInfo = {
@@ -1229,6 +1334,7 @@ function recordStatsSnapshot(label) {
       id: p.id,
       pb: p.pb,
       gems: p.gems,
+      gemsSpent: p.gemsSpent || 0,
       hp: p.hp,
       maxHp: p.maxHp,
       discardedParts: p.discardedParts || 0,
@@ -1245,6 +1351,8 @@ function recordStatsSnapshot(label) {
 }
 
 function startNewGame() {
+  clearActiveAfianzarSpinFx();
+  clearActiveElementIntroFx();
   state.players = state.setupPlayers.slice(0, state.setupCount).map((cfg, i) => createPlayer(cfg, i));
   state.round = 1;
   state.maxRounds = 5;
@@ -1571,12 +1679,12 @@ function resolveCardDispute() {
 
   if (highestBidderIdx === ownerIdx) {
     // El jugador activo sobrepujó para proteger su carta: paga las gemas a la banca
-    owner.gems = Math.max(0, owner.gems - highestBid);
+    consumePlayerGems(owner, highestBid);
     addLog(`🛡️<img src="gema.png" class="gem-icon" alt="Gema" /> <strong>${owner.name}</strong> gana la disputa con <strong>${highestBid} Gemas</strong> (pagadas a la banca) y conserva <strong>${card.name}</strong>. Los demás postores recuperan sus gemas.`);
     acquireDraftCardForPlayer(pileIndex, cardUid, ownerIdx, asWildcard, false);
   } else {
     // Otro jugador ganó la puja: entrega esas gemas directamente al jugador activo al que le quitó la carta
-    winner.gems = Math.max(0, winner.gems - highestBid);
+    consumePlayerGems(winner, highestBid);
     owner.gems += highestBid;
     if (!Array.isArray(state.draft.stolenByInPile)) state.draft.stolenByInPile = [];
     state.draft.stolenByInPile.push(highestBidderIdx);
@@ -1610,7 +1718,7 @@ function refreshDraftPileWithGem() {
   if (!Array.isArray(state.draft.refreshedByInPile)) state.draft.refreshedByInPile = [];
   state.draft.refreshedByInPile.push(activePlayerIdx);
 
-  player.gems -= 1;
+  consumePlayerGems(player, 1);
   // Conservar las cartas ya compradas en su posición exacta y vaciar temporalmente las no compradas para que puedan volver a salir al barajar
   state.draft.piles[pIdx] = [...purchasedCards];
 
@@ -2878,7 +2986,7 @@ function resolveCombatBets(winnerIdx) {
         : `✅ <strong>${bettor.name}</strong> apostó «${optLabel}» y <strong>acertó el ganador</strong>: gana <strong>+1 ${gemIcon}</strong> (Total: ${bettor.gems} ${gemIcon}).`;
     } else {
       if (bettor.gems > 0) {
-        bettor.gems = Math.max(0, bettor.gems - 1);
+        consumePlayerGems(bettor, 1);
         state.combat.combatLogNotes.push(
           renderPlayerTokenOverlay(
             bIdx,
@@ -2982,7 +3090,7 @@ function rerollSingleDie(dieId) {
   const die = rollObj.dice.find(d => d.id === dieId);
   if (!die || die.hits > 0 || player.gems < 1) return;
 
-  player.gems -= 1;
+  consumePlayerGems(player, 1);
 
   const oldVal = die.value;
   die.prevValue = oldVal;
@@ -3027,7 +3135,7 @@ function healCombatantWithGem(skipRender = false, explicitPlayerIdx = null) {
   const player = state.players[targetIdx];
   if (!player || player.gems < 1 || player.hp >= player.maxHp) return false;
 
-  player.gems -= 1;
+  consumePlayerGems(player, 1);
   const oldHp = player.hp;
   player.hp = Math.min(player.maxHp, player.hp + 2);
   const healed = player.hp - oldHp;
@@ -4137,7 +4245,673 @@ function triggerQuadrantActionFx(playerIdx, fxType, labelText = '') {
   });
 }
 
+let equippedCardHoverZoomEl = null;
+let currentHoveredEquippedCard = null;
+
+function hideEquippedCardHoverZoom() {
+  currentHoveredEquippedCard = null;
+  if (equippedCardHoverZoomEl && equippedCardHoverZoomEl.parentNode) {
+    equippedCardHoverZoomEl.remove();
+  }
+  equippedCardHoverZoomEl = null;
+}
+
+function showEquippedCardHoverZoom(cardEl) {
+  if (!cardEl || cardEl.classList.contains('afianzar-spin-placeholder')) {
+    hideEquippedCardHoverZoom();
+    return;
+  }
+  const imgEl = cardEl.querySelector('img');
+  if (!imgEl || !imgEl.getAttribute('src')) return;
+
+  const rect = cardEl.getBoundingClientRect();
+  if (rect.width <= 0 || rect.height <= 0) return;
+
+  hideEquippedCardHoverZoom();
+  currentHoveredEquippedCard = cardEl;
+
+  const zoomSize = 156;
+  const pad = 10;
+  let left = rect.left + (rect.width - zoomSize) / 2;
+  let top = rect.top + (rect.height - zoomSize) / 2;
+  left = Math.max(pad, Math.min(window.innerWidth - zoomSize - pad, left));
+  top = Math.max(pad, Math.min(window.innerHeight - zoomSize - pad, top));
+
+  const isLocked = cardEl.classList.contains('locked');
+  const isWornOut = cardEl.classList.contains('combat-worn-out');
+  const wornBadgeEl = cardEl.querySelector('.worn-badge');
+
+  const zoomEl = document.createElement('div');
+  zoomEl.className = `equipped-card-hover-zoom ${isLocked ? 'locked' : ''} ${isWornOut ? 'combat-worn-out' : ''}`;
+  zoomEl.style.left = `${left.toFixed(1)}px`;
+  zoomEl.style.top = `${top.toFixed(1)}px`;
+  zoomEl.style.width = `${zoomSize}px`;
+  zoomEl.style.height = `${zoomSize}px`;
+  zoomEl.innerHTML = `
+    ${isLocked ? '<span class="locked-badge">★x3</span>' : ''}
+    ${wornBadgeEl ? `<span class="worn-badge">${wornBadgeEl.textContent}</span>` : ''}
+    <img src="${imgEl.getAttribute('src')}" alt="${imgEl.getAttribute('alt') || ''}" />
+  `;
+
+  document.body.appendChild(zoomEl);
+  equippedCardHoverZoomEl = zoomEl;
+
+  requestAnimationFrame(() => {
+    if (equippedCardHoverZoomEl === zoomEl) {
+      zoomEl.classList.add('visible');
+    }
+  });
+}
+
+function initEquippedCardHoverZoom() {
+  document.addEventListener('mouseover', e => {
+    const cardEl = e.target && e.target.closest ? e.target.closest('.equipped-card') : null;
+    if (!cardEl) {
+      if (currentHoveredEquippedCard) hideEquippedCardHoverZoom();
+      return;
+    }
+    if (cardEl !== currentHoveredEquippedCard) {
+      showEquippedCardHoverZoom(cardEl);
+    }
+  });
+
+  document.addEventListener('mouseout', e => {
+    if (!currentHoveredEquippedCard) return;
+    const nextTarget = e.relatedTarget;
+    if (!nextTarget || !currentHoveredEquippedCard.contains(nextTarget)) {
+      const nextCard = nextTarget && nextTarget.closest ? nextTarget.closest('.equipped-card') : null;
+      if (!nextCard) {
+        hideEquippedCardHoverZoom();
+      }
+    }
+  });
+
+  document.addEventListener('mousedown', () => hideEquippedCardHoverZoom(), true);
+  window.addEventListener('scroll', () => hideEquippedCardHoverZoom(), true);
+  window.addEventListener('blur', () => hideEquippedCardHoverZoom());
+}
+
+// ============================================================================
+// EFECTOS ELEMENTALES DE INICIO DE PARTIDA (FUEGO, RAYO, HIELO, VIENTO)
+// ============================================================================
+let activeElementIntroCleanups = [];
+
+function clearActiveElementIntroFx() {
+  activeElementIntroCleanups.forEach(fn => {
+    try { fn(); } catch (_) {}
+  });
+  activeElementIntroCleanups = [];
+  document.querySelectorAll('.element-intro-fx-canvas').forEach(el => el.remove());
+  document.querySelectorAll('.player-quadrant.bot-intro-waiting').forEach(el => el.classList.remove('bot-intro-waiting'));
+  document.querySelectorAll('.player-quadrant.intro-torso-badge-hidden').forEach(el => el.classList.remove('intro-torso-badge-hidden'));
+  document.querySelectorAll('.quadrant-body.intro-torso-hidden').forEach(el => el.classList.remove('intro-torso-hidden'));
+}
+
+function buildLightningBoltPath(x1, y1, x2, y2, depth, displace) {
+  if (depth <= 0) return [{ x: x1, y: y1 }, { x: x2, y: y2 }];
+  const midX = (x1 + x2) * 0.5 + (Math.random() - 0.5) * displace;
+  const midY = (y1 + y2) * 0.5 + (Math.random() - 0.5) * displace;
+  const left = buildLightningBoltPath(x1, y1, midX, midY, depth - 1, displace * 0.55);
+  const right = buildLightningBoltPath(midX, midY, x2, y2, depth - 1, displace * 0.55);
+  return left.slice(0, -1).concat(right);
+}
+
+function createElementIntroState(elementKey, w, h) {
+  const cx = w * 0.5;
+  const cy = h * 0.52;
+
+  if (elementKey === 'fuego') {
+    const embers = Array.from({ length: 38 }, () => ({
+      angle: Math.random() * Math.PI * 2,
+      radius: 26 + Math.random() * Math.min(w, h) * 0.36,
+      startY: cy + h * (0.08 + Math.random() * 0.38),
+      vy: -(90 + Math.random() * 140),
+      size: 1.6 + Math.random() * 2.8,
+      speed: 2.6 + Math.random() * 2.4,
+      phase: Math.random() * Math.PI * 2
+    }));
+    return { embers };
+  }
+
+  if (elementKey === 'rayo') {
+    const sparks = Array.from({ length: 34 }, () => {
+      const ang = Math.random() * Math.PI * 2;
+      return {
+        ang,
+        dist: 30 + Math.random() * Math.min(w, h) * 0.45,
+        speed: 0.9 + Math.random() * 0.85,
+        size: 1.6 + Math.random() * 2.4,
+        phase: Math.random() * Math.PI * 2
+      };
+    });
+    return { mainBolt: [], groundBolts: [], lastRegenMs: -999, sparks };
+  }
+
+  if (elementKey === 'hielo') {
+    const shards = Array.from({ length: 16 }, (_, i) => {
+      const baseAng = (i / 16) * Math.PI * 2 + (Math.random() - 0.5) * 0.16;
+      return {
+        ang: baseAng,
+        maxLen: 55 + Math.random() * Math.min(w, h) * 0.34,
+        width: 8 + Math.random() * 11,
+        delay: Math.random() * 0.14,
+        drift: (Math.random() - 0.5) * 0.22
+      };
+    });
+    const glints = Array.from({ length: 46 }, () => {
+      const ang = Math.random() * Math.PI * 2;
+      return {
+        ang,
+        radius: 18 + Math.random() * Math.max(w, h) * 0.44,
+        size: 3 + Math.random() * 5.5,
+        phase: Math.random() * Math.PI * 2,
+        twinkle: 6 + Math.random() * 10
+      };
+    });
+    return { shards, glints };
+  }
+
+  // Viento (Tornado Embudo 3D)
+  const rings = Array.from({ length: 20 }, (_, i) => ({
+    frac: i / 19,
+    phase: i * 0.55,
+    speed: 7.5 + (1 - i / 19) * 5.5,
+    span: 1.55 + Math.random() * 2.25,
+    lw: 2.0 + (i / 19) * 3.2
+  }));
+  const debris = Array.from({ length: 44 }, () => ({
+    frac: Math.random(),
+    ang: Math.random() * Math.PI * 2,
+    spd: 6 + Math.random() * 6,
+    sz: 1.6 + Math.random() * 2.6
+  }));
+  return { rings, debris };
+}
+
+function drawFireIntroFrame(ctx, w, h, p, elapsedMs, fxState) {
+  const cx = w * 0.5;
+  const cy = h * 0.52;
+  const build = Math.min(1, p / 0.22);
+  const fade = p < 0.55 ? 1 : Math.max(0, 1 - (p - 0.55) / 0.45);
+  const env = build * fade;
+  if (env <= 0.005) return;
+
+  const tSec = elapsedMs / 1000;
+  const rBase = Math.min(w, h) * 0.39;
+  const rot = tSec * 2.1;
+
+  ctx.save();
+  ctx.globalCompositeOperation = 'lighter';
+
+  // Resplandor incandescente de forja
+  const glowGrad = ctx.createRadialGradient(cx, cy, 8, cx, cy, rBase * 1.45);
+  glowGrad.addColorStop(0, `rgba(255, 250, 210, ${(0.55 * env).toFixed(3)})`);
+  glowGrad.addColorStop(0.42, `rgba(249, 115, 22, ${(0.38 * env).toFixed(3)})`);
+  glowGrad.addColorStop(1, 'rgba(153, 27, 27, 0)');
+  ctx.fillStyle = glowGrad;
+  ctx.fillRect(0, 0, w, h);
+
+  // Círculo rúnico de forja girando
+  ctx.save();
+  ctx.translate(cx, cy);
+  ctx.strokeStyle = `rgba(249, 115, 22, ${(0.78 * env).toFixed(3)})`;
+  ctx.lineWidth = 3.5;
+  ctx.beginPath();
+  ctx.arc(0, 0, rBase, 0, Math.PI * 2);
+  ctx.stroke();
+
+  ctx.strokeStyle = `rgba(254, 240, 138, ${(0.88 * env).toFixed(3)})`;
+  ctx.lineWidth = 1.6;
+  ctx.setLineDash([10, 7]);
+  ctx.beginPath();
+  ctx.arc(0, 0, rBase * 0.82, rot, rot + Math.PI * 2);
+  ctx.stroke();
+  ctx.setLineDash([]);
+
+  // Estrella rúnica interior
+  ctx.rotate(rot * 0.6);
+  for (let k = 0; k < 2; k++) {
+    ctx.rotate(Math.PI / 3);
+    ctx.beginPath();
+    for (let i = 0; i <= 3; i++) {
+      const a = (i / 3) * Math.PI * 2;
+      const px = Math.cos(a) * rBase * 0.82;
+      const py = Math.sin(a) * rBase * 0.82;
+      if (i === 0) ctx.moveTo(px, py);
+      else ctx.lineTo(px, py);
+    }
+    ctx.strokeStyle = `rgba(251, 146, 60, ${(0.58 * env).toFixed(3)})`;
+    ctx.lineWidth = 1.8;
+    ctx.stroke();
+  }
+  ctx.restore();
+
+  // Triple hélice de fuego (3 hileras ascendiendo en espiral a 120° entre sí)
+  const strandCount = 3;
+  for (let strand = 0; strand < strandCount; strand++) {
+    const offset = (strand / strandCount) * Math.PI * 2;
+    for (let i = 0; i < 20; i++) {
+      const frac = i / 19;
+      const y = h * 0.93 - frac * h * 0.86;
+      const ang = frac * 5.4 - tSec * 6.4 + offset;
+      const x = cx + Math.cos(ang) * (rBase * (0.98 - frac * 0.44));
+      const depthScale = 0.82 + 0.25 * Math.sin(ang);
+      const rad = Math.max(2, (11 + (1 - frac) * 15) * depthScale * env);
+      const fg = ctx.createRadialGradient(x, y, 0, x, y, rad);
+      fg.addColorStop(0, `rgba(255, 251, 235, ${(0.88 * env).toFixed(3)})`);
+      fg.addColorStop(0.42, `rgba(253, 224, 71, ${(0.76 * env).toFixed(3)})`);
+      fg.addColorStop(0.72, `rgba(249, 115, 22, ${(0.56 * env).toFixed(3)})`);
+      fg.addColorStop(1, 'rgba(185, 28, 28, 0)');
+      ctx.fillStyle = fg;
+      ctx.beginPath();
+      ctx.arc(x, y, rad, 0, Math.PI * 2);
+      ctx.fill();
+    }
+  }
+
+  // Brasas doradas orbitando y ascendiendo
+  fxState.embers.forEach(e => {
+    const a = e.angle + tSec * e.speed;
+    const x = cx + Math.cos(a) * e.radius;
+    const y = e.startY + e.vy * tSec;
+    if (y < -10) return;
+    const alpha = env * (0.55 + 0.45 * Math.sin(tSec * 14 + e.phase));
+    ctx.fillStyle = `rgba(254, 240, 138, ${alpha.toFixed(3)})`;
+    ctx.beginPath();
+    ctx.arc(x, y, e.size, 0, Math.PI * 2);
+    ctx.fill();
+  });
+
+  ctx.restore();
+}
+
+function drawLightningIntroFrame(ctx, w, h, p, elapsedMs, fxState) {
+  const cx = w * 0.5;
+  const impactY = h * 0.90;
+  const build = Math.min(1, p / 0.16);
+  const fade = p < 0.56 ? 1 : Math.max(0, 1 - (p - 0.56) / 0.44);
+  const env = build * fade;
+  if (env <= 0.005) return;
+
+  const strikeP = Math.min(1, p / 0.2);
+  const afterImpact = Math.max(0, (p - 0.16) / 0.84);
+
+  // Regenerar columna orbital y arcos al suelo cada ~48ms
+  if (elapsedMs - fxState.lastRegenMs >= 48) {
+    fxState.lastRegenMs = elapsedMs;
+    const endY = strikeP < 1 ? impactY * strikeP : impactY;
+    fxState.mainBolt = buildLightningBoltPath(cx + (Math.random() - 0.5) * 26, 0, cx, endY, 4, 40);
+    fxState.groundBolts = Array.from({ length: 6 }, (_, i) => {
+      // Arcos expandiéndose en abanico por la base y hacia arriba desde el punto de impacto
+      const a = -Math.PI + (i / 5) * Math.PI + (Math.random() - 0.5) * 0.35;
+      const d = 54 + Math.random() * Math.min(w, h) * 0.46;
+      const ty = Math.min(h - 6, impactY + Math.sin(a) * d * 0.52 + (Math.random() - 0.3) * 18);
+      return buildLightningBoltPath(
+        cx,
+        impactY,
+        cx + Math.cos(a) * d * 1.25,
+        ty,
+        3,
+        24
+      );
+    });
+  }
+
+  const strokePath = pts => {
+    if (!pts || pts.length < 2) return;
+    ctx.beginPath();
+    ctx.moveTo(pts[0].x, pts[0].y);
+    for (let i = 1; i < pts.length; i++) {
+      ctx.lineTo(pts[i].x, pts[i].y);
+    }
+    ctx.stroke();
+  };
+
+  ctx.save();
+  ctx.globalCompositeOperation = 'lighter';
+
+  // Destello breve al impactar el rayo
+  const impactFlash = Math.exp(-Math.pow((p - 0.22) / 0.08, 2));
+  if (impactFlash > 0.02) {
+    ctx.fillStyle = `rgba(254, 249, 195, ${(impactFlash * 0.45).toFixed(3)})`;
+    ctx.fillRect(0, 0, w, h);
+  }
+
+  ctx.lineCap = 'round';
+  ctx.lineJoin = 'round';
+
+  // Columna vertical principal cayendo desde arriba hasta la parte baja
+  const colAlpha = env * (p < 0.5 ? 1 : Math.max(0, 1 - (p - 0.5) / 0.35));
+  if (colAlpha > 0.01) {
+    ctx.strokeStyle = `rgba(56, 189, 248, ${(0.55 * colAlpha).toFixed(3)})`;
+    ctx.lineWidth = 18;
+    strokePath(fxState.mainBolt);
+
+    ctx.strokeStyle = `rgba(250, 204, 21, ${(0.78 * colAlpha).toFixed(3)})`;
+    ctx.lineWidth = 8;
+    strokePath(fxState.mainBolt);
+
+    ctx.strokeStyle = `rgba(255, 255, 255, ${colAlpha.toFixed(3)})`;
+    ctx.lineWidth = 3;
+    strokePath(fxState.mainBolt);
+  }
+
+  // Onda de choque elíptica, esfera de plasma y arcos al suelo tras el impacto
+  if (afterImpact > 0) {
+    const shockEase = 1 - Math.pow(1 - Math.min(1, afterImpact * 1.4), 3);
+    const rx = w * 0.48 * shockEase;
+    const ry = h * 0.10 * shockEase;
+
+    ctx.save();
+    ctx.translate(cx, impactY);
+    ctx.scale(1, Math.max(0.1, ry / Math.max(1, rx)));
+    ctx.strokeStyle = `rgba(250, 204, 21, ${(0.85 * env * (1 - shockEase * 0.6)).toFixed(3)})`;
+    ctx.lineWidth = 6;
+    ctx.beginPath();
+    ctx.arc(0, 0, rx, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.strokeStyle = `rgba(255, 255, 255, ${(0.8 * env * (1 - shockEase * 0.65)).toFixed(3)})`;
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.arc(0, 0, rx, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.restore();
+
+    const plasmaGrad = ctx.createRadialGradient(cx, impactY - 4, 3, cx, impactY - 4, Math.min(w, h) * 0.42);
+    plasmaGrad.addColorStop(0, `rgba(255, 255, 255, ${(0.92 * env).toFixed(3)})`);
+    plasmaGrad.addColorStop(0.38, `rgba(250, 204, 21, ${(0.56 * env).toFixed(3)})`);
+    plasmaGrad.addColorStop(0.75, `rgba(56, 189, 248, ${(0.25 * env).toFixed(3)})`);
+    plasmaGrad.addColorStop(1, 'rgba(30, 58, 138, 0)');
+    ctx.fillStyle = plasmaGrad;
+    ctx.fillRect(0, 0, w, h);
+
+    fxState.groundBolts.forEach(gb => {
+      ctx.strokeStyle = `rgba(56, 189, 248, ${(0.62 * env).toFixed(3)})`;
+      ctx.lineWidth = 5.5;
+      strokePath(gb);
+
+      ctx.strokeStyle = `rgba(255, 255, 240, ${(0.94 * env).toFixed(3)})`;
+      ctx.lineWidth = 1.8;
+      strokePath(gb);
+    });
+
+    // Chispas eléctricas saliendo desde el punto de impacto inferior
+    fxState.sparks.forEach(s => {
+      const prog = Math.min(1, afterImpact * s.speed * 1.35);
+      const r = s.dist * Math.pow(prog, 0.72);
+      const x = cx + Math.cos(s.ang) * r * 1.18;
+      const y = impactY - Math.abs(Math.sin(s.ang)) * r * 0.85 + prog * 10;
+      const a = env * (1 - prog * 0.6) * (0.6 + 0.4 * Math.sin(elapsedMs * 0.045 + s.phase));
+      if (a <= 0.02) return;
+      ctx.fillStyle = `rgba(254, 249, 195, ${a.toFixed(3)})`;
+      ctx.beginPath();
+      ctx.arc(x, y, s.size, 0, Math.PI * 2);
+      ctx.fill();
+    });
+  }
+
+  ctx.restore();
+}
+
+function drawIceIntroFrame(ctx, w, h, p, elapsedMs, fxState) {
+  const cx = w * 0.5;
+  const cy = h * 0.5;
+  const build = Math.min(1, p / 0.25);
+  const fade = p < 0.55 ? 1 : Math.max(0, 1 - (p - 0.55) / 0.45);
+  const env = build * fade;
+  if (env <= 0.005) return;
+
+  const easeOut = 1 - Math.pow(1 - Math.min(1, p / 0.52), 3);
+
+  ctx.save();
+  ctx.globalCompositeOperation = 'lighter';
+
+  // Neblina glacial en expansión
+  const mistRadius = Math.max(w, h) * (0.28 + 0.42 * easeOut);
+  const mistGrad = ctx.createRadialGradient(cx, cy, 8, cx, cy, mistRadius);
+  mistGrad.addColorStop(0, `rgba(240, 249, 255, ${(0.82 * env).toFixed(3)})`);
+  mistGrad.addColorStop(0.38, `rgba(125, 211, 252, ${(0.56 * env).toFixed(3)})`);
+  mistGrad.addColorStop(0.74, `rgba(14, 165, 233, ${(0.28 * env).toFixed(3)})`);
+  mistGrad.addColorStop(1, 'rgba(3, 105, 161, 0)');
+  ctx.fillStyle = mistGrad;
+  ctx.fillRect(0, 0, w, h);
+
+  // Anillo de escarcha expandiéndose
+  const ringR = Math.min(w, h) * (0.14 + 0.52 * easeOut);
+  ctx.strokeStyle = `rgba(224, 242, 254, ${(0.62 * env * (1 - p * 0.5)).toFixed(3)})`;
+  ctx.lineWidth = 3.5;
+  ctx.beginPath();
+  ctx.arc(cx, cy, ringR, 0, Math.PI * 2);
+  ctx.stroke();
+
+  // Puntas/cristales de hielo radiales
+  fxState.shards.forEach(s => {
+    const localP = Math.max(0, Math.min(1, (p - s.delay) / 0.42));
+    if (localP <= 0) return;
+    const grow = 1 - Math.pow(1 - localP, 3);
+    const len = s.maxLen * grow;
+    const spreadOut = p > 0.45 ? (p - 0.45) * 65 : 0;
+    const ang = s.ang + s.drift * p;
+
+    ctx.save();
+    ctx.translate(cx + Math.cos(ang) * (10 + spreadOut), cy + Math.sin(ang) * (10 + spreadOut));
+    ctx.rotate(ang);
+
+    ctx.beginPath();
+    ctx.moveTo(0, 0);
+    ctx.lineTo(len * 0.38, -s.width * 0.5);
+    ctx.lineTo(len, 0);
+    ctx.lineTo(len * 0.38, s.width * 0.5);
+    ctx.closePath();
+
+    const shardGrad = ctx.createLinearGradient(0, 0, len, 0);
+    shardGrad.addColorStop(0, `rgba(240, 249, 255, ${(0.88 * env).toFixed(3)})`);
+    shardGrad.addColorStop(0.55, `rgba(56, 189, 248, ${(0.68 * env).toFixed(3)})`);
+    shardGrad.addColorStop(1, `rgba(224, 242, 254, ${(0.92 * env).toFixed(3)})`);
+    ctx.fillStyle = shardGrad;
+    ctx.fill();
+
+    ctx.strokeStyle = `rgba(255, 255, 255, ${(0.85 * env).toFixed(3)})`;
+    ctx.lineWidth = 1.25;
+    ctx.stroke();
+
+    // Arista interior brillante
+    ctx.beginPath();
+    ctx.moveTo(4, 0);
+    ctx.lineTo(len * 0.9, 0);
+    ctx.strokeStyle = `rgba(255, 255, 255, ${(0.65 * env).toFixed(3)})`;
+    ctx.lineWidth = 1;
+    ctx.stroke();
+    ctx.restore();
+  });
+
+  // Destellos de escarcha en estrella de 4 puntas
+  fxState.glints.forEach(g => {
+    const dist = g.radius * (0.4 + 0.72 * easeOut);
+    const x = cx + Math.cos(g.ang + p * 0.35) * dist * 1.15;
+    const y = cy + Math.sin(g.ang + p * 0.35) * dist * 0.88;
+    const tw = 0.45 + 0.55 * Math.sin(elapsedMs * 0.001 * g.twinkle + g.phase);
+    const a = env * tw;
+    if (a <= 0.03) return;
+    const sz = g.size * (0.7 + 0.4 * tw);
+    ctx.strokeStyle = `rgba(240, 249, 255, ${a.toFixed(3)})`;
+    ctx.lineWidth = 1.4;
+    ctx.beginPath();
+    ctx.moveTo(x - sz, y);
+    ctx.lineTo(x + sz, y);
+    ctx.moveTo(x, y - sz);
+    ctx.lineTo(x, y + sz);
+    ctx.stroke();
+  });
+
+  ctx.restore();
+}
+
+function drawWindIntroFrame(ctx, w, h, p, elapsedMs, fxState) {
+  const cx = w * 0.5;
+  const cy = h * 0.52;
+  const build = Math.min(1, p / 0.22);
+  const fade = p < 0.56 ? 1 : Math.max(0, 1 - (p - 0.56) / 0.44);
+  const env = build * fade;
+  if (env <= 0.005) return;
+
+  const tSec = elapsedMs / 1000;
+  const expandOut = p < 0.45 ? 1 : 1 + ((p - 0.45) / 0.55) * 0.95;
+
+  ctx.save();
+  ctx.globalCompositeOperation = 'lighter';
+
+  // Halo esmeralda del ciclón
+  const coreGrad = ctx.createRadialGradient(cx, cy, 8, cx, cy, Math.max(w, h) * 0.52);
+  coreGrad.addColorStop(0, `rgba(236, 253, 245, ${(0.58 * env).toFixed(3)})`);
+  coreGrad.addColorStop(0.45, `rgba(52, 211, 153, ${(0.38 * env).toFixed(3)})`);
+  coreGrad.addColorStop(1, 'rgba(6, 78, 59, 0)');
+  ctx.fillStyle = coreGrad;
+  ctx.fillRect(0, 0, w, h);
+
+  // Anillos elípticos del embudo 3D girando y serpenteando
+  ctx.lineCap = 'round';
+  fxState.rings.forEach(r => {
+    const y = h * 0.92 - r.frac * h * 0.84;
+    const swayX = Math.sin(tSec * 6.2 + r.phase) * (8 + r.frac * 18);
+    const rx = (16 + Math.pow(r.frac, 1.35) * w * 0.34) * expandOut;
+    const ry = rx * 0.28;
+    const a0 = tSec * r.speed + r.phase;
+    const a1 = a0 + r.span;
+
+    ctx.save();
+    ctx.translate(cx + swayX, y);
+    ctx.scale(1, Math.max(0.18, ry / Math.max(1, rx)));
+
+    ctx.strokeStyle = `rgba(34, 197, 94, ${(0.4 * env).toFixed(3)})`;
+    ctx.lineWidth = r.lw * 2.8;
+    ctx.beginPath();
+    ctx.arc(0, 0, rx, a0, a1);
+    ctx.stroke();
+
+    ctx.strokeStyle = `rgba(236, 253, 245, ${(0.9 * env).toFixed(3)})`;
+    ctx.lineWidth = r.lw;
+    ctx.beginPath();
+    ctx.arc(0, 0, rx, a0, a1);
+    ctx.stroke();
+    ctx.restore();
+  });
+
+  // Partículas arrastradas subiendo por el embudo
+  fxState.debris.forEach(d => {
+    const f = (d.frac + tSec * 0.55) % 1;
+    const y = h * 0.92 - f * h * 0.86;
+    const rx = (18 + Math.pow(f, 1.3) * w * 0.36) * expandOut;
+    const ang = d.ang + tSec * d.spd;
+    const x = cx + Math.sin(tSec * 6.2 + f * 9) * (8 + f * 15) + Math.cos(ang) * rx;
+    ctx.fillStyle = `rgba(220, 252, 231, ${(0.86 * env).toFixed(3)})`;
+    ctx.beginPath();
+    ctx.arc(x, y, d.sz, 0, Math.PI * 2);
+    ctx.fill();
+  });
+
+  ctx.restore();
+}
+
+function launchElementTorsoIntroFx(quadEl, elementKey, delayMs, isBotWaiting) {
+  if (!quadEl) return;
+  const bodyEl = quadEl.querySelector('.quadrant-body');
+  if (!bodyEl) return;
+
+  let cancelled = false;
+  let rafId = null;
+  let startTimer = null;
+  let revealTimer = null;
+  let canvas = null;
+
+  const cleanup = () => {
+    cancelled = true;
+    if (startTimer) clearTimeout(startTimer);
+    if (revealTimer) clearTimeout(revealTimer);
+    if (rafId) cancelAnimationFrame(rafId);
+    if (canvas && canvas.parentNode) canvas.remove();
+    quadEl.classList.remove('bot-intro-waiting', 'intro-torso-badge-hidden');
+    bodyEl.classList.remove('intro-torso-hidden');
+  };
+  activeElementIntroCleanups.push(cleanup);
+
+  const runEffect = () => {
+    if (cancelled || !quadEl.isConnected || !bodyEl.isConnected) return;
+
+    if (isBotWaiting) {
+      quadEl.classList.remove('bot-intro-waiting');
+    }
+
+    const w = bodyEl.offsetWidth || 444;
+    const h = bodyEl.offsetHeight || 326;
+    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+
+    canvas = document.createElement('canvas');
+    canvas.className = 'element-intro-fx-canvas';
+    canvas.style.top = `${bodyEl.offsetTop}px`;
+    canvas.style.width = `${w}px`;
+    canvas.style.height = `${h}px`;
+    canvas.width = Math.round(w * dpr);
+    canvas.height = Math.round(h * dpr);
+    quadEl.appendChild(canvas);
+
+    const ctx = canvas.getContext('2d');
+    if (!ctx) {
+      cleanup();
+      return;
+    }
+
+    const fxState = createElementIntroState(elementKey, w, h);
+    const durationMs = 1280;
+    const revealAtMs = 500;
+    const startTs = performance.now();
+
+    revealTimer = setTimeout(() => {
+      if (cancelled) return;
+      bodyEl.classList.remove('intro-torso-hidden');
+      quadEl.classList.remove('intro-torso-badge-hidden');
+    }, revealAtMs);
+
+    const tick = now => {
+      if (cancelled) return;
+      const elapsed = now - startTs;
+      const p = Math.min(1, elapsed / durationMs);
+
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      ctx.clearRect(0, 0, w, h);
+
+      if (elementKey === 'fuego') {
+        drawFireIntroFrame(ctx, w, h, p, elapsed, fxState);
+      } else if (elementKey === 'rayo') {
+        drawLightningIntroFrame(ctx, w, h, p, elapsed, fxState);
+      } else if (elementKey === 'hielo') {
+        drawIceIntroFrame(ctx, w, h, p, elapsed, fxState);
+      } else {
+        drawWindIntroFrame(ctx, w, h, p, elapsed, fxState);
+      }
+
+      if (p < 1) {
+        rafId = requestAnimationFrame(tick);
+      } else {
+        if (canvas && canvas.parentNode) canvas.remove();
+        bodyEl.classList.remove('intro-torso-hidden');
+        quadEl.classList.remove('bot-intro-waiting', 'intro-torso-badge-hidden');
+      }
+    };
+
+    rafId = requestAnimationFrame(tick);
+  };
+
+  if (delayMs > 0) {
+    startTimer = setTimeout(runEffect, delayMs);
+  } else {
+    requestAnimationFrame(runEffect);
+  }
+}
+
 function renderPlayerQuadrants() {
+  hideEquippedCardHoverZoom();
+  clearActiveElementIntroFx();
   ensureAllPlayersHaveTorsos();
 
   const activePlayerIdx = state.phase === 'DRAFT'
@@ -4161,6 +4935,9 @@ function renderPlayerQuadrants() {
 
   const animateBotIntro = Boolean(state.pendingBotQuadrantsIntroAnim);
   state.pendingBotQuadrantsIntroAnim = false;
+  const hasHumanPlayer = state.players.some(p => p && !p.isAI);
+  const pendingIntroLaunches = [];
+  let botIntroOrder = 0;
 
   for (let qIdx = 0; qIdx < 4; qIdx++) {
     const quadEl = document.getElementById(`playerQuadrant_${qIdx}`);
@@ -4183,11 +4960,23 @@ function renderPlayerQuadrants() {
     quadEl.className = `panel player-quadrant ${t.cls}`;
     applyPlayerTheme(quadEl, qIdx);
 
-    if (animateBotIntro && player.isAI) {
-      quadEl.classList.add('bot-intro-reveal');
-      setTimeout(() => {
-        quadEl.classList.remove('bot-intro-reveal');
-      }, 1550);
+    if (animateBotIntro) {
+      const isBot = Boolean(player.isAI);
+      const delayMs = isBot
+        ? (hasHumanPlayer ? 820 : 0) + botIntroOrder * 550
+        : 0;
+      const isBotWaiting = isBot && delayMs > 0;
+      if (isBot) botIntroOrder++;
+      quadEl.classList.add('intro-torso-badge-hidden');
+      if (isBotWaiting) {
+        quadEl.classList.add('bot-intro-waiting');
+      }
+      pendingIntroLaunches.push({
+        quadEl,
+        elementKey: activeTorsoKey,
+        delayMs,
+        isBotWaiting
+      });
     }
 
     const isInActiveCombatDuel = isCombat && (qIdx === duelAIdx || qIdx === duelBIdx);
@@ -4329,7 +5118,7 @@ function renderPlayerQuadrants() {
         </div>
       </div>
 
-      <div class="quadrant-body cross-anatomy-body torso-${activeTorsoInfo.id}" style="background-image: url('${activeTorsoInfo.chimeraImg}');">
+      <div class="quadrant-body cross-anatomy-body torso-${activeTorsoInfo.id}${animateBotIntro ? ' intro-torso-hidden' : ''}" style="background-image: url('${activeTorsoInfo.chimeraImg}');">
         <!-- ARSENAL DESPLEGABLE EN ZONA SUPERIOR DERECHA -->
         <div class="quadrant-arsenal-box ${isArsenalOpen ? 'open' : 'collapsed'}" id="quadArsenalBox_${qIdx}">
           <button type="button" class="quadrant-arsenal-toggle" id="btnToggleArsenal_${qIdx}" title="Clic para desplegar u ocultar el Arsenal (${player.arsenal.length} cartas)">
@@ -4430,8 +5219,12 @@ function renderPlayerQuadrants() {
         const activeMult = getCardActiveCombatMultiplier(player, c);
         const isWornInDuel = activeMult < baseMult;
         const isFullyWorn = activeMult <= 0;
+        const cardUidStr = String(c.uid);
+        const isAfianzarSpinning = activeAfianzarSpinUids.has(cardUidStr) ||
+          pendingAfianzarSpinQueue.some(item => item.cardUid === cardUidStr);
         const div = document.createElement('div');
-        div.className = `equipped-card ${c.locked ? 'locked' : ''} ${isFullyWorn ? 'combat-worn-out' : ''} ${!player.isAI && state.phase !== 'COMBAT' ? 'clickable' : ''}`;
+        div.dataset.cardUid = cardUidStr;
+        div.className = `equipped-card ${c.locked ? 'locked' : ''} ${isFullyWorn ? 'combat-worn-out' : ''} ${!player.isAI && state.phase !== 'COMBAT' ? 'clickable' : ''} ${isAfianzarSpinning ? 'afianzar-spin-placeholder' : ''}`;
         const wearNote = isWornInDuel
           ? ` [Desgastada en este duelo: ${activeMult}/${baseMult} activa]`
           : '';
@@ -4464,8 +5257,12 @@ function renderPlayerQuadrants() {
       } else {
         player.arsenal.forEach(c => {
           const elInfo = ELEMENTS[c.element];
+          const cardUidStr = String(c.uid);
+          const isAfianzarSpinning = activeAfianzarSpinUids.has(cardUidStr) ||
+            pendingAfianzarSpinQueue.some(item => item.cardUid === cardUidStr);
           const div = document.createElement('div');
-          div.className = `equipped-card ${c.locked ? 'locked' : ''} ${!player.isAI && state.phase !== 'COMBAT' ? 'clickable' : ''}`;
+          div.dataset.cardUid = cardUidStr;
+          div.className = `equipped-card ${c.locked ? 'locked' : ''} ${!player.isAI && state.phase !== 'COMBAT' ? 'clickable' : ''} ${isAfianzarSpinning ? 'afianzar-spin-placeholder' : ''}`;
           div.title = `${c.name} (${c.desc}) — En Arsenal.${!player.isAI && state.phase !== 'COMBAT' ? ' Clic para equipar en el Dragón.' : ''}`;
           div.innerHTML = `
             ${c.locked ? '<span class="locked-badge">★x3</span>' : ''}
@@ -4481,6 +5278,19 @@ function renderPlayerQuadrants() {
         });
       }
     }
+  }
+
+  if (pendingIntroLaunches.length > 0) {
+    let maxIntroDelay = 0;
+    pendingIntroLaunches.forEach(item => {
+      if (item.delayMs > maxIntroDelay) maxIntroDelay = item.delayMs;
+      launchElementTorsoIntroFx(item.quadEl, item.elementKey, item.delayMs, item.isBotWaiting);
+    });
+    state.draft.pendingMarketRevealDelayMs = maxIntroDelay + 920;
+  }
+
+  if (pendingAfianzarSpinQueue.length > 0) {
+    schedulePendingAfianzarSpinFx();
   }
 }
 
@@ -4570,9 +5380,13 @@ function renderDraftView() {
   pilesContainer.innerHTML = '';
 
   const animateFullMarketReveal = Boolean(state.draft.pendingMarketRevealAnim);
+  const marketRevealBaseDelayMs = animateFullMarketReveal
+    ? (Number(state.draft.pendingMarketRevealDelayMs) || 0)
+    : 0;
   const animateRefreshPileIdx = state.draft.pendingRefreshPileIndex;
   const refreshOldImgs = Array.isArray(state.draft.pendingRefreshOldImgs) ? state.draft.pendingRefreshOldImgs : [];
   state.draft.pendingMarketRevealAnim = false;
+  state.draft.pendingMarketRevealDelayMs = 0;
   state.draft.pendingRefreshPileIndex = null;
   state.draft.pendingRefreshOldImgs = null;
   let globalRevealCardCounter = 0;
@@ -4776,14 +5590,24 @@ function renderDraftView() {
       const refreshIdx = isRefreshFlip ? refreshCardCounter++ : 0;
       const oldImgForRefresh = (isRefreshFlip && refreshOldImgs[refreshIdx]) ? refreshOldImgs[refreshIdx] : card.img;
       const flipDelayMs = shouldFlipReveal
-        ? (animateFullMarketReveal ? (cIdx * 55 + pIdx * 70) : (refreshIdx * 65))
+        ? (animateFullMarketReveal ? (marketRevealBaseDelayMs + cIdx * 55 + pIdx * 70) : (refreshIdx * 65))
         : 0;
       const flipAnimClass = isRefreshFlip
         ? 'market-refresh-spin-anim'
         : (animateFullMarketReveal ? 'market-flip-anim' : '');
+      const waitMetaReveal = animateFullMarketReveal && marketRevealBaseDelayMs > 0;
 
       const cardDiv = document.createElement('div');
-      cardDiv.className = `part-card ${canInteract ? 'interactive' : ''} ${isAnnouncedCard || isDisputedCard ? 'ai-picked-card' : ''} ${isPurchased ? `purchased-card ${buyerTheme.cls}` : ''} ${isUnpurchasedLeftover ? 'discarded-leftover-card' : ''}`;
+      cardDiv.className = `part-card ${canInteract ? 'interactive' : ''} ${isAnnouncedCard || isDisputedCard ? 'ai-picked-card' : ''} ${isPurchased ? `purchased-card ${buyerTheme.cls}` : ''} ${isUnpurchasedLeftover ? 'discarded-leftover-card' : ''} ${waitMetaReveal ? 'market-card-waiting-reveal' : ''}`;
+      if (waitMetaReveal) {
+        const metaTimer = setTimeout(() => {
+          cardDiv.classList.remove('market-card-waiting-reveal');
+        }, flipDelayMs + 240);
+        activeElementIntroCleanups.push(() => {
+          clearTimeout(metaTimer);
+          cardDiv.classList.remove('market-card-waiting-reveal');
+        });
+      }
       cardDiv.dataset.cardUid = card.uid;
       cardDiv.innerHTML = `
         <div class="market-card-flip-scene">
@@ -5981,6 +6805,7 @@ function getEffectiveStatsHistoryForCharts() {
             id: p.id,
             pb: 0,
             gems: 3,
+            gemsSpent: 0,
             hp: 10,
             maxHp: 10,
             discardedParts: 0,
@@ -5999,6 +6824,7 @@ function getEffectiveStatsHistoryForCharts() {
         id: p.id,
         pb: p.pb,
         gems: p.gems,
+        gemsSpent: p.gemsSpent || 0,
         hp: p.hp,
         maxHp: p.maxHp,
         discardedParts: p.discardedParts || 0,
@@ -6217,6 +7043,7 @@ function renderProgressionChartsSectionHtml() {
       </div>
       ${renderSingleProgressionChartHtml('<img src="botin.png" class="gem-icon" alt="Botín" /> Progreso de Puntos de Botín (PB)', 'pb', 'PB', history)}
       ${renderSingleProgressionChartHtml('<img src="gema.png" class="gem-icon" alt="Gema" /> Progreso de Gemas', 'gems', 'Gemas', history)}
+      ${renderSingleProgressionChartHtml('<img src="gema.png" class="gem-icon" alt="Gema" /> Consumo de Gemas', 'gemsSpent', 'Gemas consumidas', history)}
       ${renderSingleProgressionChartHtml('❤️ Progreso de Puntos de Vida (PV)', 'hp', 'PV', history)}
     </div>
   `;
@@ -6416,6 +7243,7 @@ function applySavePayload(payload) {
   state.players = s.players.map(p => ({
     ...p,
     gems: typeof p.gems === 'number' ? p.gems : 3,
+    gemsSpent: typeof p.gemsSpent === 'number' ? p.gemsSpent : 0,
     torsos: Array.isArray(p.torsos) ? [...p.torsos] : []
   }));
   ensureAllPlayersHaveTorsos();
@@ -6753,5 +7581,6 @@ window.addEventListener('DOMContentLoaded', () => {
     }
   });
 
+  initEquippedCardHoverZoom();
   renderSetupScreen();
 });

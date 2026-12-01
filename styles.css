@@ -1608,6 +1608,22 @@ h1, h2, h3, h4, .cinzel {
   animation: marketCardRefreshSpin 680ms linear both;
 }
 
+.part-card > :not(.market-card-flip-scene) {
+  transition: opacity 0.24s ease-out;
+}
+
+.part-card.market-card-waiting-reveal {
+  pointer-events: none;
+  border-color: var(--border-gold) !important;
+  box-shadow: none !important;
+}
+
+.part-card.market-card-waiting-reveal > :not(.market-card-flip-scene) {
+  opacity: 0 !important;
+  transition: none !important;
+  pointer-events: none !important;
+}
+
 .market-card-face {
   position: absolute;
   inset: 0;
@@ -1933,6 +1949,146 @@ body.show-card-effects .part-card-rel-tag {
   font-weight: 900;
   padding: 1px 4px;
   border-radius: 4px;
+}
+
+/* Animación 3D de doble giro + ampliación al afianzar una pieza (★x3) */
+.equipped-card.afianzar-spin-placeholder {
+  visibility: hidden !important;
+}
+
+.afianzar-flip-overlay {
+  position: fixed;
+  z-index: 9500;
+  pointer-events: none;
+  perspective: 900px;
+}
+
+.afianzar-flip-scale-wrap {
+  width: 100%;
+  height: 100%;
+  transform-style: preserve-3d;
+  animation: afianzarCardEnlarge 1360ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+.afianzar-flip-inner {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  transform-style: preserve-3d;
+  animation: afianzarCardDoubleSpin 1360ms linear forwards;
+}
+
+.afianzar-flip-face {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  border-radius: 6px;
+  backface-visibility: hidden;
+  -webkit-backface-visibility: hidden;
+  border: 2.5px solid #fef08a;
+  box-shadow:
+    0 0 14px 3px rgba(250, 204, 21, 0.95),
+    0 0 26px 5px rgba(245, 158, 11, 0.85),
+    inset 0 0 10px rgba(254, 240, 138, 0.75);
+  background: #16120f;
+}
+
+.afianzar-flip-front {
+  transform: rotateY(0deg);
+}
+
+.afianzar-flip-back {
+  transform: rotateY(180deg);
+  overflow: hidden;
+}
+
+.afianzar-flip-face img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  border-radius: 4px;
+  display: block;
+}
+
+@keyframes afianzarCardEnlarge {
+  0% {
+    transform: translate3d(0px, 0px, 0px) scale(1);
+  }
+  25% {
+    transform: translate3d(var(--nudge-x, 0px), var(--nudge-y, 0px), 0px) scale(2.15);
+  }
+  75% {
+    transform: translate3d(var(--nudge-x, 0px), var(--nudge-y, 0px), 0px) scale(2.15);
+  }
+  100% {
+    transform: translate3d(0px, 0px, 0px) scale(1);
+  }
+}
+
+@keyframes afianzarCardDoubleSpin {
+  0% {
+    transform: rotateY(0deg);
+  }
+  100% {
+    transform: rotateY(720deg);
+  }
+}
+
+/* Zoom ampliado al situar el cursor sobre una pieza equipada o del arsenal */
+.equipped-card-hover-zoom {
+  position: fixed;
+  z-index: 9400;
+  pointer-events: none;
+  border-radius: 10px;
+  background: #16120f;
+  border: 2px solid var(--accent-gold);
+  box-shadow: 0 12px 30px rgba(0, 0, 0, 0.88), 0 0 18px rgba(245, 158, 11, 0.45);
+  transform: scale(0.45);
+  opacity: 0;
+  transition: transform 0.14s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.11s ease;
+  will-change: transform, opacity;
+}
+
+.equipped-card-hover-zoom.visible {
+  transform: scale(1);
+  opacity: 1;
+}
+
+.equipped-card-hover-zoom.locked {
+  border: 3px solid #fef08a;
+  box-shadow:
+    0 12px 32px rgba(0, 0, 0, 0.9),
+    0 0 18px 4px rgba(250, 204, 21, 0.95),
+    0 0 32px 6px rgba(245, 158, 11, 0.8),
+    inset 0 0 12px rgba(254, 240, 138, 0.7);
+}
+
+.equipped-card-hover-zoom.combat-worn-out {
+  filter: grayscale(0.75);
+}
+
+.equipped-card-hover-zoom img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  border-radius: 7px;
+  display: block;
+}
+
+.equipped-card-hover-zoom .locked-badge {
+  top: -8px;
+  left: -8px;
+  font-size: 0.85rem;
+  padding: 2px 7px;
+  border-radius: 6px;
+}
+
+.equipped-card-hover-zoom .worn-badge {
+  bottom: 5px;
+  font-size: 1.05rem;
+  padding: 2px 9px;
+  border-radius: 7px;
 }
 
 /* TORSO CENTER */
@@ -3699,17 +3855,33 @@ body.show-card-effects .part-card-rel-tag {
   transition: box-shadow 0.2s ease, transform 0.2s ease, opacity 0.2s ease;
 }
 
-@keyframes botQuadrantIntroRevealAnim {
-  0%, 36% {
-    opacity: 0;
-  }
-  100% {
-    opacity: 1;
-  }
+.player-quadrant.bot-intro-waiting {
+  opacity: 0;
+  transition: opacity 0.28s ease-out;
 }
 
-.player-quadrant.bot-intro-reveal {
-  animation: botQuadrantIntroRevealAnim 1.45s ease-in-out both;
+.player-quadrant .quadrant-body.intro-torso-hidden {
+  opacity: 0;
+  transition: none !important;
+  pointer-events: none;
+}
+
+.player-quadrant.intro-torso-badge-hidden .btn-quad-torso {
+  opacity: 0;
+  transition: none;
+}
+
+.player-quadrant .btn-quad-torso {
+  transition: opacity 0.45s ease-out;
+}
+
+.element-intro-fx-canvas {
+  position: absolute;
+  left: 0;
+  pointer-events: none;
+  z-index: 40;
+  border-radius: 0 0 10px 10px;
+  display: block;
 }
 
 .player-quadrant.active-turn-quadrant {
