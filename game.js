@@ -4361,7 +4361,32 @@ function createElementIntroState(elementKey, w, h) {
   const cy = h * 0.52;
 
   if (elementKey === 'fuego') {
-    const embers = Array.from({ length: 38 }, () => ({
+    // Columna vertical de foc (sense bolet/explosió ampla a la part superior)
+    const columnPuffs = Array.from({ length: 48 }, (_, i) => {
+      const frac = i / 47;
+      const sideBias = (Math.random() - 0.5) * 2;
+      return {
+        frac,
+        ox: sideBias * w * (0.04 + (1 - frac * 0.35) * 0.06),
+        outVx: sideBias * (4 + Math.random() * 10),
+        riseExtra: 18 + Math.random() * 52,
+        baseRadius: 20 + (1 - frac * 0.35) * 16 + Math.random() * 12,
+        heat: 0.55 + Math.random() * 0.45,
+        delay: frac * 0.22 + Math.random() * 0.04,
+        turbulence: Math.random() * Math.PI * 2
+      };
+    });
+    const burst = Array.from({ length: 64 }, () => {
+      // Abanico de abajo hacia arriba y del centro hacia el exterior (-PI .. 0)
+      const ang = -Math.PI + 0.10 + Math.random() * (Math.PI - 0.20);
+      return {
+        ang,
+        dist: 90 + Math.random() * Math.max(w, h) * 0.78,
+        size: 1.8 + Math.random() * 3.4,
+        speed: 0.95 + Math.random() * 0.75
+      };
+    });
+    const embers = Array.from({ length: 34 }, () => ({
       angle: Math.random() * Math.PI * 2,
       radius: 26 + Math.random() * Math.min(w, h) * 0.36,
       startY: cy + h * (0.08 + Math.random() * 0.38),
@@ -4370,7 +4395,7 @@ function createElementIntroState(elementKey, w, h) {
       speed: 2.6 + Math.random() * 2.4,
       phase: Math.random() * Math.PI * 2
     }));
-    return { embers };
+    return { columnPuffs, burst, embers };
   }
 
   if (elementKey === 'rayo') {
@@ -4430,96 +4455,252 @@ function createElementIntroState(elementKey, w, h) {
 
 function drawFireIntroFrame(ctx, w, h, p, elapsedMs, fxState) {
   const cx = w * 0.5;
-  const cy = h * 0.52;
-  const build = Math.min(1, p / 0.22);
-  const fade = p < 0.55 ? 1 : Math.max(0, 1 - (p - 0.55) / 0.45);
+  const originY = h * 0.96;
+  const build = Math.min(1, p / 0.10);
+  const fade = p < 0.52 ? 1 : Math.max(0, 1 - (p - 0.52) / 0.48);
   const env = build * fade;
   if (env <= 0.005) return;
 
   const tSec = elapsedMs / 1000;
-  const rBase = Math.min(w, h) * 0.39;
-  const rot = tSec * 2.1;
+  // Expansión explosiva vertical muy rápida desde la base
+  const blastRise = 1 - Math.pow(1 - Math.min(1, p / 0.26), 3);
+  const detFlash = Math.exp(-Math.pow((p - 0.10) / 0.08, 2));
 
+  // 1) Resplandor inicial de ignición en la base central
+  ctx.save();
+  ctx.globalCompositeOperation = 'lighter';
+  const baseGlowR = Math.max(w, h) * (0.42 + 0.42 * blastRise);
+  const baseGlow = ctx.createRadialGradient(cx, originY - blastRise * h * 0.25, 10, cx, originY - blastRise * h * 0.25, baseGlowR);
+  baseGlow.addColorStop(0, `rgba(255, 253, 232, ${Math.min(1, 0.78 * env + detFlash * 0.45).toFixed(3)})`);
+  baseGlow.addColorStop(0.32, `rgba(251, 146, 60, ${(0.54 * env + detFlash * 0.3).toFixed(3)})`);
+  baseGlow.addColorStop(0.68, `rgba(220, 38, 38, ${(0.30 * env).toFixed(3)})`);
+  baseGlow.addColorStop(1, 'rgba(127, 29, 29, 0)');
+  ctx.fillStyle = baseGlow;
+  ctx.fillRect(0, 0, w, h);
+  ctx.restore();
+
+  // 2) Cuerpo volumétrico oscuro/carmesí de la columna vertical de fuego (sin corona/hongo superior)
+  ctx.save();
+  ctx.globalCompositeOperation = 'source-over';
+  fxState.columnPuffs.forEach(c => {
+    const lp = Math.max(0, Math.min(1, (p - c.delay) / 0.68));
+    if (lp <= 0) return;
+    const grow = 1 - Math.pow(1 - Math.min(1, lp / 0.38), 2.5);
+    const dissipate = lp < 0.54 ? 1 : Math.max(0, 1 - (lp - 0.54) / 0.46);
+    const alpha = Math.min(1, grow) * dissipate * env;
+    if (alpha <= 0.02) return;
+
+    const riseY = originY - c.frac * h * 0.90 * blastRise - lp * c.riseExtra;
+    const x = cx + c.ox + c.outVx * lp + Math.sin(tSec * 12 + c.turbulence) * 4;
+    const r = Math.max(6, c.baseRadius * (0.58 + 0.55 * grow));
+
+    const smokeGrad = ctx.createRadialGradient(x, riseY, r * 0.12, x, riseY, r);
+    smokeGrad.addColorStop(0, `rgba(185, 38, 12, ${(0.56 * alpha).toFixed(3)})`);
+    smokeGrad.addColorStop(0.6, `rgba(110, 20, 8, ${(0.40 * alpha).toFixed(3)})`);
+    smokeGrad.addColorStop(1, 'rgba(35, 8, 4, 0)');
+    ctx.fillStyle = smokeGrad;
+    ctx.beginPath();
+    ctx.arc(x, riseY, r, 0, Math.PI * 2);
+    ctx.fill();
+  });
+  ctx.restore();
+
+  // 3) Columna vertical incandescente + onda expansiva + chispas + 3 lenguas en espiral
   ctx.save();
   ctx.globalCompositeOperation = 'lighter';
 
-  // Resplandor incandescente de forja
-  const glowGrad = ctx.createRadialGradient(cx, cy, 8, cx, cy, rBase * 1.45);
-  glowGrad.addColorStop(0, `rgba(255, 250, 210, ${(0.55 * env).toFixed(3)})`);
-  glowGrad.addColorStop(0.42, `rgba(249, 115, 22, ${(0.38 * env).toFixed(3)})`);
-  glowGrad.addColorStop(1, 'rgba(153, 27, 27, 0)');
-  ctx.fillStyle = glowGrad;
-  ctx.fillRect(0, 0, w, h);
-
-  // Círculo rúnico de forja girando
-  ctx.save();
-  ctx.translate(cx, cy);
-  ctx.strokeStyle = `rgba(249, 115, 22, ${(0.78 * env).toFixed(3)})`;
-  ctx.lineWidth = 3.5;
-  ctx.beginPath();
-  ctx.arc(0, 0, rBase, 0, Math.PI * 2);
-  ctx.stroke();
-
-  ctx.strokeStyle = `rgba(254, 240, 138, ${(0.88 * env).toFixed(3)})`;
-  ctx.lineWidth = 1.6;
-  ctx.setLineDash([10, 7]);
-  ctx.beginPath();
-  ctx.arc(0, 0, rBase * 0.82, rot, rot + Math.PI * 2);
-  ctx.stroke();
-  ctx.setLineDash([]);
-
-  // Estrella rúnica interior
-  ctx.rotate(rot * 0.6);
-  for (let k = 0; k < 2; k++) {
-    ctx.rotate(Math.PI / 3);
+  // Onda expansiva semicircular desde la base que se vuelve transparente antes del radio máximo
+  const exp = 1 - Math.pow(1 - Math.min(1, p / 0.46), 3);
+  const ringAlpha = Math.max(0, 1 - exp / 0.86) * env;
+  if (ringAlpha > 0.01) {
+    const maxDomeR = Math.max(w * 0.58, h * 0.92);
+    const ringR = maxDomeR * (0.06 + 0.94 * exp);
+    ctx.strokeStyle = `rgba(251, 146, 60, ${(0.88 * ringAlpha).toFixed(3)})`;
+    ctx.lineWidth = Math.max(1.2, 14 * ringAlpha);
     ctx.beginPath();
-    for (let i = 0; i <= 3; i++) {
-      const a = (i / 3) * Math.PI * 2;
-      const px = Math.cos(a) * rBase * 0.82;
-      const py = Math.sin(a) * rBase * 0.82;
-      if (i === 0) ctx.moveTo(px, py);
-      else ctx.lineTo(px, py);
-    }
-    ctx.strokeStyle = `rgba(251, 146, 60, ${(0.58 * env).toFixed(3)})`;
-    ctx.lineWidth = 1.8;
+    ctx.arc(cx, originY, ringR, Math.PI, Math.PI * 2);
+    ctx.stroke();
+
+    ctx.strokeStyle = `rgba(254, 249, 195, ${(0.98 * ringAlpha).toFixed(3)})`;
+    ctx.lineWidth = Math.max(0.8, 3.6 * ringAlpha);
+    ctx.beginPath();
+    ctx.arc(cx, originY, ringR, Math.PI, Math.PI * 2);
     ctx.stroke();
   }
-  ctx.restore();
 
-  // Triple hélice de fuego (3 hileras ascendiendo en espiral a 120° entre sí)
+  // Núcleo ardiente subiendo recto en columna vertical (sin expandirse arriba)
+  fxState.columnPuffs.forEach(c => {
+    const lp = Math.max(0, Math.min(1, (p - c.delay) / 0.62));
+    if (lp <= 0) return;
+    const grow = 1 - Math.pow(1 - Math.min(1, lp / 0.34), 2.8);
+    const cool = lp < 0.46 ? 1 : Math.max(0, 1 - (lp - 0.46) / 0.54);
+    const alpha = Math.min(1, grow) * cool * env * c.heat;
+    if (alpha <= 0.02) return;
+
+    const riseY = originY - c.frac * h * 0.90 * blastRise - lp * c.riseExtra;
+    const x = cx + c.ox + c.outVx * lp * 0.7;
+    const r = Math.max(5, c.baseRadius * (0.50 + 0.48 * grow));
+
+    const fireGrad = ctx.createRadialGradient(x, riseY, 0, x, riseY, r);
+    fireGrad.addColorStop(0, `rgba(255, 253, 235, ${Math.min(1, 0.92 * alpha).toFixed(3)})`);
+    fireGrad.addColorStop(0.34, `rgba(253, 224, 71, ${(0.82 * alpha).toFixed(3)})`);
+    fireGrad.addColorStop(0.68, `rgba(249, 115, 22, ${(0.56 * alpha).toFixed(3)})`);
+    fireGrad.addColorStop(1, 'rgba(185, 28, 28, 0)');
+    ctx.fillStyle = fireGrad;
+    ctx.beginPath();
+    ctx.arc(x, riseY, r, 0, Math.PI * 2);
+    ctx.fill();
+  });
+
+  // Columna de presión blanca-dorada recta en el eje central
+  const coreBlastAlpha = env * Math.max(0, 1 - p / 0.48);
+  if (coreBlastAlpha > 0.02) {
+    const colTop = originY - h * 0.92 * blastRise;
+    const colGrad = ctx.createLinearGradient(0, originY, 0, colTop);
+    colGrad.addColorStop(0, `rgba(255, 254, 240, ${(0.95 * coreBlastAlpha).toFixed(3)})`);
+    colGrad.addColorStop(0.5, `rgba(253, 224, 71, ${(0.72 * coreBlastAlpha).toFixed(3)})`);
+    colGrad.addColorStop(1, 'rgba(249, 115, 22, 0)');
+    ctx.fillStyle = colGrad;
+    const colW = w * 0.16;
+    ctx.beginPath();
+    ctx.ellipse(cx, (originY + colTop) * 0.5, colW * 0.5, Math.max(8, (originY - colTop) * 0.52), 0, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  // Estallido de chispas incandescentes de abajo hacia arriba y hacia afuera
+  ctx.lineCap = 'round';
+  fxState.burst.forEach(b => {
+    const bp = Math.min(1, p * b.speed * 1.45);
+    const dist = b.dist * (1 - Math.pow(1 - bp, 2.2));
+    const x = cx + Math.cos(b.ang) * dist * 1.12;
+    const y = originY + Math.sin(b.ang) * dist;
+    const x0 = cx + Math.cos(b.ang) * Math.max(0, dist - 22) * 1.12;
+    const y0 = originY + Math.sin(b.ang) * Math.max(0, dist - 22);
+    const sparkAlpha = env * Math.max(0, 1 - bp * 0.72);
+    if (sparkAlpha <= 0.01) return;
+    ctx.strokeStyle = `rgba(254, 240, 138, ${sparkAlpha.toFixed(3)})`;
+    ctx.lineWidth = b.size * 0.85;
+    ctx.beginPath();
+    ctx.moveTo(x0, y0);
+    ctx.lineTo(x, y);
+    ctx.stroke();
+  });
+
+  // 4) Triple hélice de 3 lenguas continuas de fuego envolviendo la explosión desde la base (a 120°)
+  const rBase = Math.min(w, h) * 0.41;
+  const riseProgress = 1 - Math.pow(1 - Math.min(1, p / 0.30), 3);
+  const tailLift = p < 0.50 ? 0 : Math.min(1, (p - 0.50) / 0.50);
   const strandCount = 3;
+  const totalSteps = 34;
+
+  const drawFlameRibbon = (pts, widths, fillStyle, tipExtend = 16) => {
+    if (pts.length < 2) return;
+    const leftPts = [];
+    const rightPts = [];
+    for (let i = 0; i < pts.length; i++) {
+      const prev = pts[Math.max(0, i - 1)];
+      const next = pts[Math.min(pts.length - 1, i + 1)];
+      const dx = next.x - prev.x;
+      const dy = next.y - prev.y;
+      const len = Math.hypot(dx, dy) || 1;
+      const nx = -dy / len;
+      const ny = dx / len;
+      const hw = widths[i];
+      leftPts.push({ x: pts[i].x + nx * hw, y: pts[i].y + ny * hw });
+      rightPts.push({ x: pts[i].x - nx * hw, y: pts[i].y - ny * hw });
+    }
+
+    ctx.beginPath();
+    ctx.moveTo(leftPts[0].x, leftPts[0].y);
+    for (let i = 1; i < leftPts.length; i++) {
+      ctx.lineTo(leftPts[i].x, leftPts[i].y);
+    }
+    const head = pts[pts.length - 1];
+    const beforeHead = pts[pts.length - 2];
+    const hdx = head.x - beforeHead.x;
+    const hdy = head.y - beforeHead.y;
+    const hlen = Math.hypot(hdx, hdy) || 1;
+    ctx.lineTo(head.x + (hdx / hlen) * tipExtend, head.y + (hdy / hlen) * tipExtend);
+
+    for (let i = rightPts.length - 1; i >= 0; i--) {
+      ctx.lineTo(rightPts[i].x, rightPts[i].y);
+    }
+    ctx.closePath();
+    ctx.fillStyle = fillStyle;
+    ctx.fill();
+  };
+
   for (let strand = 0; strand < strandCount; strand++) {
     const offset = (strand / strandCount) * Math.PI * 2;
-    for (let i = 0; i < 20; i++) {
-      const frac = i / 19;
-      const y = h * 0.93 - frac * h * 0.86;
-      const ang = frac * 5.4 - tSec * 6.4 + offset;
-      const x = cx + Math.cos(ang) * (rBase * (0.98 - frac * 0.44));
-      const depthScale = 0.82 + 0.25 * Math.sin(ang);
-      const rad = Math.max(2, (11 + (1 - frac) * 15) * depthScale * env);
-      const fg = ctx.createRadialGradient(x, y, 0, x, y, rad);
-      fg.addColorStop(0, `rgba(255, 251, 235, ${(0.88 * env).toFixed(3)})`);
-      fg.addColorStop(0.42, `rgba(253, 224, 71, ${(0.76 * env).toFixed(3)})`);
-      fg.addColorStop(0.72, `rgba(249, 115, 22, ${(0.56 * env).toFixed(3)})`);
-      fg.addColorStop(1, 'rgba(185, 28, 28, 0)');
-      ctx.fillStyle = fg;
-      ctx.beginPath();
-      ctx.arc(x, y, rad, 0, Math.PI * 2);
-      ctx.fill();
+    const pts = [];
+    const outerW = [];
+    const midW = [];
+    const coreW = [];
+
+    for (let i = 0; i < totalSteps; i++) {
+      const frac = i / (totalSteps - 1);
+      if (frac > riseProgress || frac < tailLift) continue;
+
+      const span = Math.max(0.05, riseProgress - tailLift);
+      const localPos = (frac - tailLift) / span;
+      const y = h * 0.99 - frac * h * 0.93;
+      const ang = frac * 6.2 - tSec * 11.2 + offset;
+      const smoothWave = Math.sin(tSec * 16 - frac * 10 + strand * 2.1) * (6 + frac * 8);
+      const x = cx + Math.cos(ang) * (rBase * (1.02 - frac * 0.44)) + smoothWave;
+      const depthScale = 0.85 + 0.25 * Math.sin(ang);
+
+      const profile = Math.sin(Math.pow(localPos, 0.72) * Math.PI);
+      const flicker = 0.86 + 0.24 * Math.sin(tSec * 24 - frac * 14 + strand);
+      const baseThickness = (15 + (1 - frac) * 10) * depthScale * profile * flicker * env;
+
+      pts.push({ x, y });
+      outerW.push(baseThickness * 1.15);
+      midW.push(baseThickness * 0.68);
+      coreW.push(baseThickness * 0.30);
+    }
+
+    if (pts.length >= 2) {
+      const ribbonGrad = ctx.createLinearGradient(0, h, 0, h * 0.05);
+      ribbonGrad.addColorStop(0, `rgba(220, 38, 38, ${(0.72 * env).toFixed(3)})`);
+      ribbonGrad.addColorStop(0.45, `rgba(249, 115, 22, ${(0.82 * env).toFixed(3)})`);
+      ribbonGrad.addColorStop(1, `rgba(251, 146, 60, ${(0.65 * env).toFixed(3)})`);
+      drawFlameRibbon(pts, outerW, ribbonGrad);
+      drawFlameRibbon(pts, midW, `rgba(253, 224, 71, ${(0.86 * env).toFixed(3)})`);
+      drawFlameRibbon(pts, coreW, `rgba(255, 253, 240, ${(0.96 * env).toFixed(3)})`);
+
+      for (let j = 3; j < pts.length - 1; j += 4) {
+        const pt = pts[j];
+        const side = ((j + strand) % 2 === 0 ? 1 : -1);
+        const lickLen = (14 + 10 * Math.sin(tSec * 22 + j + strand)) * env;
+        const lickSpread = side * (10 + 7 * Math.cos(tSec * 19 + j));
+        ctx.beginPath();
+        ctx.moveTo(pt.x - side * 3, pt.y + 4);
+        ctx.quadraticCurveTo(pt.x + lickSpread * 0.9, pt.y - lickLen * 0.45, pt.x + lickSpread * 0.65, pt.y - lickLen);
+        ctx.quadraticCurveTo(pt.x + lickSpread * 0.2, pt.y - lickLen * 0.35, pt.x + side * 4, pt.y + 2);
+        ctx.closePath();
+        ctx.fillStyle = `rgba(251, 146, 60, ${(0.75 * env).toFixed(3)})`;
+        ctx.fill();
+      }
     }
   }
 
-  // Brasas doradas orbitando y ascendiendo
+  // Brasas violentas orbitando y subiendo con estela
   fxState.embers.forEach(e => {
-    const a = e.angle + tSec * e.speed;
-    const x = cx + Math.cos(a) * e.radius;
-    const y = e.startY + e.vy * tSec;
-    if (y < -10) return;
-    const alpha = env * (0.55 + 0.45 * Math.sin(tSec * 14 + e.phase));
-    ctx.fillStyle = `rgba(254, 240, 138, ${alpha.toFixed(3)})`;
+    const a = e.angle + tSec * e.speed * 2.4;
+    const radJitter = e.radius * (1 + 0.25 * Math.sin(tSec * 18 + e.phase));
+    const x = cx + Math.cos(a) * radJitter;
+    const y = e.startY + e.vy * tSec * 2.15;
+    if (y < -20) return;
+    const prevA = a - 0.16;
+    const px = cx + Math.cos(prevA) * radJitter;
+    const py = y + 16;
+    const alpha = env * (0.65 + 0.35 * Math.sin(tSec * 26 + e.phase));
+    ctx.strokeStyle = `rgba(254, 240, 138, ${alpha.toFixed(3)})`;
+    ctx.lineWidth = e.size * 0.95;
     ctx.beginPath();
-    ctx.arc(x, y, e.size, 0, Math.PI * 2);
-    ctx.fill();
+    ctx.moveTo(px, py);
+    ctx.lineTo(x, y);
+    ctx.stroke();
   });
 
   ctx.restore();
@@ -4750,64 +4931,107 @@ function drawIceIntroFrame(ctx, w, h, p, elapsedMs, fxState) {
 function drawWindIntroFrame(ctx, w, h, p, elapsedMs, fxState) {
   const cx = w * 0.5;
   const cy = h * 0.52;
-  const build = Math.min(1, p / 0.22);
+  const build = Math.min(1, p / 0.12);
   const fade = p < 0.56 ? 1 : Math.max(0, 1 - (p - 0.56) / 0.44);
   const env = build * fade;
   if (env <= 0.005) return;
 
   const tSec = elapsedMs / 1000;
-  const expandOut = p < 0.45 ? 1 : 1 + ((p - 0.45) / 0.55) * 0.95;
+  // Descenso violento desde arriba (frac = 1) hasta golpear la base (frac = 0)
+  const dropProgress = 1 - Math.pow(1 - Math.min(1, p / 0.30), 3);
+  const minFrac = 1 - dropProgress;
+  const expandOut = p < 0.44 ? 1 : 1 + ((p - 0.44) / 0.56) * 1.45;
+  const touchdownP = Math.max(0, (p - 0.26) / 0.74);
 
   ctx.save();
   ctx.globalCompositeOperation = 'lighter';
 
-  // Halo esmeralda del ciclón
-  const coreGrad = ctx.createRadialGradient(cx, cy, 8, cx, cy, Math.max(w, h) * 0.52);
-  coreGrad.addColorStop(0, `rgba(236, 253, 245, ${(0.58 * env).toFixed(3)})`);
-  coreGrad.addColorStop(0.45, `rgba(52, 211, 153, ${(0.38 * env).toFixed(3)})`);
+  // Halo esmeralda tempestuoso descendiendo a toda velocidad
+  const glowY = h * 0.08 + dropProgress * (cy - h * 0.08);
+  const coreGrad = ctx.createRadialGradient(cx, glowY, 8, cx, glowY, Math.max(w, h) * (0.34 + 0.28 * dropProgress));
+  coreGrad.addColorStop(0, `rgba(236, 253, 245, ${(0.68 * env).toFixed(3)})`);
+  coreGrad.addColorStop(0.42, `rgba(52, 211, 153, ${(0.46 * env).toFixed(3)})`);
   coreGrad.addColorStop(1, 'rgba(6, 78, 59, 0)');
   ctx.fillStyle = coreGrad;
   ctx.fillRect(0, 0, w, h);
 
-  // Anillos elípticos del embudo 3D girando y serpenteando
+  // Onda de choque de viento al golpear el tornado la base
+  if (touchdownP > 0) {
+    const shockE = 1 - Math.pow(1 - Math.min(1, touchdownP * 1.5), 3);
+    const sRx = w * 0.5 * shockE;
+    const sRy = h * 0.12 * shockE;
+    const sAlpha = env * (1 - shockE * 0.65);
+    if (sAlpha > 0.02) {
+      ctx.save();
+      ctx.translate(cx, h * 0.90);
+      ctx.scale(1, Math.max(0.12, sRy / Math.max(1, sRx)));
+      ctx.strokeStyle = `rgba(74, 222, 128, ${(0.78 * sAlpha).toFixed(3)})`;
+      ctx.lineWidth = 7;
+      ctx.beginPath();
+      ctx.arc(0, 0, sRx, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.strokeStyle = `rgba(240, 253, 244, ${(0.9 * sAlpha).toFixed(3)})`;
+      ctx.lineWidth = 2.4;
+      ctx.beginPath();
+      ctx.arc(0, 0, sRx, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.restore();
+    }
+  }
+
+  // Anillos elípticos del embudo 3D girando con furia y sacudiéndose lateralmente
   ctx.lineCap = 'round';
   fxState.rings.forEach(r => {
-    const y = h * 0.92 - r.frac * h * 0.84;
-    const swayX = Math.sin(tSec * 6.2 + r.phase) * (8 + r.frac * 18);
-    const rx = (16 + Math.pow(r.frac, 1.35) * w * 0.34) * expandOut;
-    const ry = rx * 0.28;
-    const a0 = tSec * r.speed + r.phase;
-    const a1 = a0 + r.span;
+    if (r.frac < minFrac) return;
+    const tipFade = dropProgress < 0.99 ? Math.min(1, (r.frac - minFrac) / 0.14) : 1;
+    const ringAlpha = env * (0.4 + 0.6 * tipFade);
+    const y = h * 0.93 - r.frac * h * 0.87;
+    // Latigazo violento multi-frecuencia del embudo
+    const swayX =
+      Math.sin(tSec * 15.5 + r.phase) * (16 + r.frac * 32) +
+      Math.cos(tSec * 23.0 + r.phase * 1.7) * (7 + (1 - r.frac) * 10);
+    const taperScale = dropProgress < 0.99 ? (0.42 + 0.58 * tipFade) : 1;
+    const rx = (18 + Math.pow(r.frac, 1.32) * w * 0.38) * taperScale * expandOut;
+    const ry = rx * 0.27;
+    const a0 = tSec * r.speed * 2.05 + r.phase;
+    const a1 = a0 + r.span * 1.18;
 
     ctx.save();
     ctx.translate(cx + swayX, y);
     ctx.scale(1, Math.max(0.18, ry / Math.max(1, rx)));
 
-    ctx.strokeStyle = `rgba(34, 197, 94, ${(0.4 * env).toFixed(3)})`;
-    ctx.lineWidth = r.lw * 2.8;
+    ctx.strokeStyle = `rgba(34, 197, 94, ${(0.52 * ringAlpha).toFixed(3)})`;
+    ctx.lineWidth = r.lw * 3.2;
     ctx.beginPath();
     ctx.arc(0, 0, rx, a0, a1);
     ctx.stroke();
 
-    ctx.strokeStyle = `rgba(236, 253, 245, ${(0.9 * env).toFixed(3)})`;
-    ctx.lineWidth = r.lw;
+    ctx.strokeStyle = `rgba(236, 253, 245, ${(0.96 * ringAlpha).toFixed(3)})`;
+    ctx.lineWidth = r.lw * 1.15;
     ctx.beginPath();
     ctx.arc(0, 0, rx, a0, a1);
     ctx.stroke();
     ctx.restore();
   });
 
-  // Partículas arrastradas subiendo por el embudo
+  // Estelas de viento y escombros girando a gran velocidad dentro del ciclón
   fxState.debris.forEach(d => {
-    const f = (d.frac + tSec * 0.55) % 1;
-    const y = h * 0.92 - f * h * 0.86;
-    const rx = (18 + Math.pow(f, 1.3) * w * 0.36) * expandOut;
-    const ang = d.ang + tSec * d.spd;
-    const x = cx + Math.sin(tSec * 6.2 + f * 9) * (8 + f * 15) + Math.cos(ang) * rx;
-    ctx.fillStyle = `rgba(220, 252, 231, ${(0.86 * env).toFixed(3)})`;
+    const f = ((d.frac - tSec * 1.15) % 1 + 1) % 1;
+    if (f < minFrac) return;
+    const y = h * 0.93 - f * h * 0.87;
+    const rx = (20 + Math.pow(f, 1.3) * w * 0.40) * expandOut;
+    const ang = d.ang + tSec * d.spd * 2.2;
+    const sway = Math.sin(tSec * 15.5 + f * 10) * (14 + f * 26);
+    const x1 = cx + sway + Math.cos(ang) * rx;
+    const y1 = y + Math.sin(ang) * rx * 0.24;
+    const x0 = cx + sway + Math.cos(ang - 0.34) * rx;
+    const y0 = y + Math.sin(ang - 0.34) * rx * 0.24;
+    ctx.strokeStyle = `rgba(220, 252, 231, ${(0.9 * env).toFixed(3)})`;
+    ctx.lineWidth = d.sz;
     ctx.beginPath();
-    ctx.arc(x, y, d.sz, 0, Math.PI * 2);
-    ctx.fill();
+    ctx.moveTo(x0, y0);
+    ctx.lineTo(x1, y1);
+    ctx.stroke();
   });
 
   ctx.restore();
