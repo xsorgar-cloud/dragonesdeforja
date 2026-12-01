@@ -64,7 +64,7 @@ const CARD_CATALOG = [
   // 2. Garras
   { key: 'garras_neutro', slot: 'garras', name: 'Garras', element: 'neutro', img: 'garras.png', desc: '+1 Dado Ataque | Explota 1 seis', weight: 6 },
   // 3. Alas
-  { key: 'alas_neutro', slot: 'alas', name: 'Alas', element: 'neutro', img: 'alas.png', desc: '+1 Iniciativa / Velocidad', weight: 6 },
+  { key: 'alas_neutro', slot: 'alas', name: 'Alas', element: 'neutro', img: 'alas.png', desc: '+1 Velocidad', weight: 6 },
   // 4. Colas
   { key: 'cola_fuego', slot: 'cola', name: 'Cola Fuego', element: 'fuego', img: 'cola_fuego.png', desc: '+1 Dado Defensa | Explota 1 seis', weight: 2 },
   { key: 'cola_hielo', slot: 'cola', name: 'Cola Hielo', element: 'hielo', img: 'cola_hielo.png', desc: '+1 Dado Defensa | Explota 1 seis', weight: 2 },
@@ -133,7 +133,7 @@ function formatRewardHtml(reward) {
 function getLevelRewardsSummaryHtml(level) {
   const clampedLvl = Math.min(5, Math.max(1, level));
   const t = LOOT_BY_LEVEL[clampedLvl] || LOOT_BY_LEVEL[5];
-  return `As.1: ${formatRewardHtml(t.ONE)} • As.2: ${formatRewardHtml(t.TWO)} • As.3+: ${formatRewardHtml(t.THREE_PLUS)}`;
+  return `Asalto I: ${formatRewardHtml(t.ONE)} &nbsp;• &nbsp;• &nbsp;•&nbsp; Asalto II: ${formatRewardHtml(t.TWO)} &nbsp;• &nbsp;• &nbsp;•&nbsp; Asalto III+: ${formatRewardHtml(t.THREE_PLUS)}`;
 }
 
 const PLAYER_THEMES = [
@@ -1061,63 +1061,90 @@ function openPlayerCardActionModal(player, cardUid, fromArsenal) {
 
 function triggerTorsoSwapVisualFx(playerIdx, oldTorsoKey, newTorsoKey) {
   const oldInfo = ELEMENTS[oldTorsoKey] || ELEMENTS.fuego;
+  const newInfo = ELEMENTS[newTorsoKey] || ELEMENTS.fuego;
   const quadEl = document.getElementById(`playerQuadrant_${playerIdx}`);
   if (!quadEl) return;
 
   const bodyEl = quadEl.querySelector('.quadrant-body');
   if (!bodyEl) return;
 
-  // Insertar inmediatamente la capa del torso antiguo en el mismo ciclo síncrono de renderAll()
-  // para que el nuevo torso nunca llegue a pintarse antes de que comience la animación
-  bodyEl.querySelectorAll('.torso-swap-layer').forEach(el => el.remove());
-  const oldLayer = document.createElement('div');
-  oldLayer.className = 'torso-swap-layer torso-swap-layer-old';
-  oldLayer.style.backgroundImage = `url('${oldInfo.chimeraImg}')`;
-  bodyEl.insertBefore(oldLayer, bodyEl.firstChild);
+  // Insertar inmediatamente la escena 3D de volteo con el torso antiguo en la cara frontal y back3.png en el reverso
+  // (y vaciar temporalmente el backgroundImage de bodyEl para que durante el giro 3D no se vea detrás)
+  bodyEl.querySelectorAll('.torso-swap-flip-scene').forEach(el => el.remove());
+  bodyEl.style.backgroundImage = 'none';
+
+  const flipScene = document.createElement('div');
+  flipScene.className = 'torso-swap-flip-scene';
+  flipScene.innerHTML = `
+    <div class="torso-swap-flip-inner">
+      <div class="torso-swap-flip-face torso-swap-flip-front" style="background-image: url('${oldInfo.chimeraImg}');"></div>
+      <div class="torso-swap-flip-face torso-swap-flip-back" style="background-image: url('back3.png');"></div>
+    </div>
+  `;
+  bodyEl.insertBefore(flipScene, bodyEl.firstChild);
+
+  const flipInnerEl = flipScene.querySelector('.torso-swap-flip-inner');
+  const flipFrontEl = flipScene.querySelector('.torso-swap-flip-front');
 
   quadEl.classList.remove('quad-fx-damage', 'quad-fx-ko', 'quad-fx-victory', 'quad-fx-shield', 'quad-fx-heal', 'quad-fx-forge', 'quad-fx-torso-swap');
   void quadEl.offsetWidth;
   quadEl.classList.add('quad-fx-torso-swap');
 
-  // Oscurecer los bloques de torso del resto de jugadores para remarcar el cambio
+  // Recoger los bloques de torso del resto de jugadores para oscurecerlos progresivamente al mismo tiempo que se ocultan las piezas
   const otherQuads = [];
   for (let q = 0; q < 4; q++) {
     if (q === playerIdx) continue;
     const otherEl = document.getElementById(`playerQuadrant_${q}`);
     if (otherEl && !otherEl.classList.contains('hidden')) {
-      otherEl.classList.add('dimmed-for-torso-swap');
       otherQuads.push(otherEl);
     }
   }
 
-  // Forzar reflow antes de activar la transición de opacidad de las cajas
+  // Forzar reflow después de renderAll() antes de activar simultáneamente las transiciones
   void bodyEl.offsetWidth;
+  otherQuads.forEach(oq => { void oq.offsetWidth; });
 
-  // 1) Ocultar progresivamente todas las cajas quadrant-slot-box, el marco del torso y el arsenal (0ms -> 550ms)
+  // 1) Ocultar progresivamente todas las cajas quadrant-slot-box y oscurecer progresivamente los otros torsos al mismo tiempo (0ms -> 550ms)
   bodyEl.classList.add('slots-hidden-for-torso-swap');
+  otherQuads.forEach(oq => oq.classList.add('dimmed-for-torso-swap'));
 
-  // 2) Justo al terminar de ocultarse las cajas (550ms), fundir del torso original al nuevo torso (550ms -> 1100ms, 550ms exactos)
+  // 2) Al terminar de ocultarse las cajas (550ms), iniciar el giro 3D completo (0deg -> 180deg [back3.png] -> 360deg [nuevo torso], duración 800ms: 550ms -> 1350ms)
   setTimeout(() => {
-    oldLayer.classList.add('fade-out');
+    if (flipInnerEl) flipInnerEl.classList.add('torso-swap-spin-anim');
   }, 550);
 
-  // 3) Justo al terminar el fundido del nuevo torso (1100ms), volver a mostrar las cajas y restaurar los demás jugadores (1100ms -> 1650ms, 550ms exactos)
+  // En la mitad exacta del giro (550ms + 400ms = 950ms), cuando back3.png está frente a la cámara (180deg), cambiar la cara frontal a la imagen del nuevo torso
   setTimeout(() => {
+    if (flipFrontEl) {
+      flipFrontEl.style.backgroundImage = `url('${newInfo.chimeraImg}')`;
+    }
+  }, 950);
+
+  // 3) Al terminar el giro de 360deg (1350ms), restaurar el backgroundImage de bodyEl y volver a mostrar las cajas e iluminar los otros torsos (1350ms -> 1900ms)
+  setTimeout(() => {
+    bodyEl.style.backgroundImage = `url('${newInfo.chimeraImg}')`;
     bodyEl.classList.remove('slots-hidden-for-torso-swap');
     otherQuads.forEach(oq => oq.classList.remove('dimmed-for-torso-swap'));
-  }, 1100);
+  }, 1350);
 
   setTimeout(() => {
-    if (oldLayer.parentNode) oldLayer.remove();
+    if (flipScene.parentNode) flipScene.remove();
     quadEl.classList.remove('quad-fx-torso-swap');
     otherQuads.forEach(oq => oq.classList.remove('dimmed-for-torso-swap'));
-  }, 1650);
+  }, 1900);
 }
 
-function executePlayerTorsoSwap(player, newTorsoKey) {
+function getAdjacentTorsoElements(torsoKey) {
+  const info = ELEMENTS[torsoKey];
+  if (!info) return [];
+  return [info.beats, info.losesTo].filter(Boolean);
+}
+
+function executePlayerTorsoSwap(player, newTorsoKey, skipRender = false) {
   if (!player) return;
   const oldTorsoKey = getPlayerTorsoElement(player);
-  if (!newTorsoKey || newTorsoKey === oldTorsoKey || player.gems < 4) return;
+  const adjacentElements = getAdjacentTorsoElements(oldTorsoKey);
+  if (!newTorsoKey || newTorsoKey === oldTorsoKey || !adjacentElements.includes(newTorsoKey) || player.gems < 4) return;
   const oldInfo = ELEMENTS[oldTorsoKey] || ELEMENTS.fuego;
   const newInfo = ELEMENTS[newTorsoKey] || ELEMENTS.fuego;
   player.gems -= 4;
@@ -1132,8 +1159,10 @@ function executePlayerTorsoSwap(player, newTorsoKey) {
     newLabel: `${newInfo.icon} ${newInfo.name}`
   };
   addLog(`🐉 <img src="gema.png" class="gem-icon" alt="Gema" /> <strong>${player.name}</strong> pagó <strong>4 Gemas</strong> en el Mercado y cambió su Torso de <strong>${oldInfo.icon} ${oldInfo.name}</strong> a <strong>${newInfo.icon} ${newInfo.name}</strong>.`);
-  renderAll();
-  triggerTorsoSwapVisualFx(player.id, oldTorsoKey, newTorsoKey);
+  if (!skipRender) {
+    renderAll();
+    triggerTorsoSwapVisualFx(player.id, oldTorsoKey, newTorsoKey);
+  }
 }
 
 function openChangeTorsoModal(playerIdx = state.inspectedPlayerIndex) {
@@ -1158,13 +1187,13 @@ function openChangeTorsoModal(playerIdx = state.inspectedPlayerIndex) {
   };
 
   titleEl.textContent = `🐉 Cambiar Torso de ${player.name} (-4 Gemas)`;
-  descEl.innerHTML = `Torso actual: <strong>${currentTorsoInfo.icon} ${currentTorsoInfo.name}</strong>. Escoge tu nuevo Torso elemental (<strong>-4 <img src="gema.png" class="gem-icon" alt="Gema" /></strong>):`;
+  descEl.innerHTML = `Torso actual: <strong>${currentTorsoInfo.icon} ${currentTorsoInfo.name}</strong>. Solo puedes mutar a uno de los <strong>2 elementos adyacentes</strong> en la rueda elemental (<strong>-4 <img src="gema.png" class="gem-icon" alt="Gema" /></strong>):`;
   optsEl.innerHTML = '';
 
   const gridWrap = document.createElement('div');
   gridWrap.className = 'torso-picker-horizontal-grid';
 
-  TORSO_ELEMENTS.filter(elKey => elKey !== currentTorsoKey).forEach(elKey => {
+  getAdjacentTorsoElements(currentTorsoKey).forEach(elKey => {
     const elInfo = ELEMENTS[elKey];
     const beatsInfo = elInfo.beats ? ELEMENTS[elInfo.beats] : null;
     const losesInfo = elInfo.losesTo ? ELEMENTS[elInfo.losesTo] : null;
@@ -2096,18 +2125,19 @@ function scoreTorsoElementForAI(player, candidateTorsoEl) {
   return total;
 }
 
-function maybeAIChangeTorsoInDraft(player) {
+function getAIChangeTorsoDecision(player) {
   if (!player || !player.isAI || player.eliminated || state.phase !== 'DRAFT' || player.gems < 4) {
-    return false;
+    return null;
   }
 
   const currentTorsoEl = getPlayerTorsoElement(player);
   const currentScore = scoreTorsoElementForAI(player, currentTorsoEl);
+  const adjacentEls = getAdjacentTorsoElements(currentTorsoEl);
 
   let bestEl = currentTorsoEl;
   let bestScore = currentScore;
 
-  TORSO_ELEMENTS.forEach(elKey => {
+  adjacentEls.forEach(elKey => {
     const s = scoreTorsoElementForAI(player, elKey);
     if (s > bestScore) {
       bestScore = s;
@@ -2118,10 +2148,9 @@ function maybeAIChangeTorsoInDraft(player) {
   // Cambiar de torso si el torso actual sufre contra el equipamiento rival y el nuevo torso supone una mejora clara
   const minGainRequired = player.hp <= 4 ? 12 : (player.gems >= 6 ? 18 : 24);
   if (bestEl !== currentTorsoEl && (bestScore - currentScore) >= minGainRequired) {
-    executePlayerTorsoSwap(player, bestEl);
-    return true;
+    return { oldTorsoKey: currentTorsoEl, newTorsoKey: bestEl };
   }
-  return false;
+  return null;
 }
 
 function getAIDraftChoice(player) {
@@ -2143,8 +2172,12 @@ function getAIDraftChoice(player) {
   const alreadyRefreshed = state.draft.refreshedByInPile.includes(player.id);
 
   // Si su Torso actual está muy contrarrestado por los rivales y le faltan 1-2 Gemas para llegar a 4 Gemas y cambiar de Torso, prioriza Pasar (+2 Gemas) si el montón es flojo
-  const curTorsoScore = scoreTorsoElementForAI(player, getPlayerTorsoElement(player));
-  const bestAltTorsoScore = Math.max(...TORSO_ELEMENTS.map(el => scoreTorsoElementForAI(player, el)));
+  const curTorsoEl = getPlayerTorsoElement(player);
+  const curTorsoScore = scoreTorsoElementForAI(player, curTorsoEl);
+  const adjTorsoEls = getAdjacentTorsoElements(curTorsoEl);
+  const bestAltTorsoScore = adjTorsoEls.length > 0
+    ? Math.max(...adjTorsoEls.map(el => scoreTorsoElementForAI(player, el)))
+    : curTorsoScore;
   const wantsGemsForTorsoSwap =
     player.gems >= 2 &&
     player.gems < 4 &&
@@ -2199,8 +2232,18 @@ function checkAndTriggerAIDraftTurn() {
     state.draft.aiPendingChoice = null;
     return;
   }
-  maybeAIChangeTorsoInDraft(player);
-  state.draft.aiPendingChoice = getAIDraftChoice(player);
+  const aiSwap = getAIChangeTorsoDecision(player);
+  if (aiSwap) {
+    state.draft.aiPendingChoice = {
+      action: 'CHANGE_TORSO',
+      newTorsoKey: aiSwap.newTorsoKey,
+      oldTorsoKey: aiSwap.oldTorsoKey,
+      card: null,
+      takeWildcard: false
+    };
+  } else {
+    state.draft.aiPendingChoice = getAIDraftChoice(player);
+  }
   renderAll();
 }
 
@@ -4482,7 +4525,10 @@ function renderDraftView() {
   if (!disp) {
     if (activePlayer.isAI && aiChoice) {
       let choiceDesc = '';
-      if (aiChoice.action === 'REFRESH') {
+      if (aiChoice.action === 'CHANGE_TORSO') {
+        const newElInfo = ELEMENTS[aiChoice.newTorsoKey] || ELEMENTS.fuego;
+        choiceDesc = `decide <strong>Cambiar su Torso</strong> a <strong>${newElInfo.icon} ${newElInfo.name}</strong> (-4 <img src="gema.png" class="gem-icon" alt="Gema" />).`;
+      } else if (aiChoice.action === 'REFRESH') {
         choiceDesc = `decide <strong>Renovar el Mercado</strong> (-1 <img src="gema.png" class="gem-icon" alt="Gema" />).`;
       } else if (aiChoice.action === 'PASS_GEMS') {
         choiceDesc = `decide <strong>Pasar sin comprar</strong> (+2 <img src="gema.png" class="gem-icon" alt="Gema" />).`;
@@ -4612,7 +4658,7 @@ function renderDraftView() {
           // Turno de puja de un jugador humano
           const passBtn = document.createElement('button');
           passBtn.type = 'button';
-          passBtn.className = 'btn btn-secondary btn-sm';
+          passBtn.className = 'btn btn-secondary btn-sm btn-dispute-pass';
           passBtn.innerHTML = isOwnerTurn
             ? `💸 Ceder carta y cobrar +${disp.highestBid} <img src="gema.png" class="gem-icon" alt="Gema" />`
             : `🏳️ Pasar`;
@@ -4638,7 +4684,14 @@ function renderDraftView() {
     if (headerAiTurnBtn && !disp) {
       if (activePlayer.isAI && aiChoice) {
         headerAiTurnBtn.onclick = () => {
-          if (aiChoice.action === 'REFRESH') {
+          if (aiChoice.action === 'CHANGE_TORSO') {
+            const oldKey = aiChoice.oldTorsoKey || getPlayerTorsoElement(activePlayer);
+            const newKey = aiChoice.newTorsoKey;
+            executePlayerTorsoSwap(activePlayer, newKey, true);
+            state.draft.aiPendingChoice = getAIDraftChoice(activePlayer);
+            renderAll();
+            triggerTorsoSwapVisualFx(activePlayer.id, oldKey, newKey);
+          } else if (aiChoice.action === 'REFRESH') {
             refreshDraftPileWithGem();
           } else if (aiChoice.action === 'PASS_GEMS') {
             passDraftTurnForGems();
@@ -5014,7 +5067,7 @@ function clearActiveDiceRollEffects() {
   activeDiceRollTimeouts = [];
 }
 
-function renderRolledPoolBarIntoContainer(containerEl, rollObj, explodeCap, canFreeReroll, canGemReroll) {
+function renderRolledPoolBarIntoContainer(containerEl, rollObj, explodeCap, canFreeReroll, canGemReroll, skinBlockCount = 0) {
   if (!containerEl || !rollObj) return;
   clearPendingPreRollDiceAnim();
   clearActiveDiceRollEffects();
@@ -5041,10 +5094,12 @@ function renderRolledPoolBarIntoContainer(containerEl, rollObj, explodeCap, canF
         ${explodeHtml}
       </div>
       <div class="visual-pool-group" id="unifiedDiceGroup"></div>
+      <div class="visual-skin-blocks-wrap hidden" id="unifiedSkinBlocksWrap"></div>
     </div>
   `;
 
   const groupEl = containerEl.querySelector('#unifiedDiceGroup');
+  const skinWrapEl = containerEl.querySelector('#unifiedSkinBlocksWrap');
   const animateAll = !!state.combat?.justRolledAnim;
   const rerolledId = state.combat?.lastRerolledDieId;
   const bonusIds = state.combat?.lastBonusDieIds || [];
@@ -5153,7 +5208,35 @@ function renderRolledPoolBarIntoContainer(containerEl, rollObj, explodeCap, canF
     activeDiceRollTimeouts.push(stopId);
   };
 
-  const updateConfirmButtonRunningTotal = visibleList => {
+  const getSkinBlocksUsedForHits = diceHits => {
+    if (!isDefenseRoll || skinBlockCount <= 0) return 0;
+    const incoming = state.combat?.incomingAttackHits || 0;
+    return Math.min(skinBlockCount, Math.max(0, incoming - diceHits));
+  };
+
+  const renderSkinBlocksWrap = (diceHits, withPopAnim = false) => {
+    if (!skinWrapEl) return;
+    const skinUsed = getSkinBlocksUsedForHits(diceHits);
+    if (skinUsed <= 0) {
+      skinWrapEl.innerHTML = '';
+      skinWrapEl.classList.add('hidden');
+      return;
+    }
+    skinWrapEl.classList.remove('hidden');
+    let html = `<div class="visual-pool-divider skin-pool-divider" title="Bloqueos absorbidos por Piel"></div>`;
+    for (let i = 0; i < skinUsed; i++) {
+      const delayStyle = withPopAnim ? `style="animation-delay: ${i * 90}ms;"` : '';
+      html += `
+        <div class="visual-die-token rolled-hit visual-skin-block-token ${withPopAnim ? 'skin-block-pop-in' : ''}" ${delayStyle} title="Piel fija #${i + 1}: absorbe 1 impacto del ataque (se desgasta en este combate)">
+          <div class="die-svg-slot"><img src="piel.png" alt="Piel" class="visual-skin-die-img" /></div>
+          <div class="die-badge-slot"><span class="die-rel-badge adv hit-score-badge">🛡️</span></div>
+        </div>
+      `;
+    }
+    skinWrapEl.innerHTML = html;
+  };
+
+  const updateConfirmButtonRunningTotal = (visibleList, isRollingNow = false) => {
     const runningHits = visibleList.reduce((sum, d) => sum + d.hits, 0);
     const atkBtn = document.getElementById('btnConfirmAtk');
     if (atkBtn) {
@@ -5163,7 +5246,10 @@ function renderRolledPoolBarIntoContainer(containerEl, rollObj, explodeCap, canF
     const defBtn = document.getElementById('btnConfirmDef');
     if (defBtn) {
       const defender = state.players[state.combat?.defenderIndex];
-      defBtn.innerHTML = `✅ Confirmar Defensa (${runningHits} Bloqueo${runningHits === 1 ? '' : 's'}) ${defender?.isAI ? `de ${defender.name}` : ''}`;
+      const skinUsed = isRollingNow ? 0 : getSkinBlocksUsedForHits(runningHits);
+      const totalBlocks = runningHits + skinUsed;
+      const breakdown = skinUsed > 0 ? ` — ${runningHits} dados + ${skinUsed} Piel` : '';
+      defBtn.innerHTML = `✅ Confirmar Defensa (${totalBlocks} Bloqueo${totalBlocks === 1 ? '' : 's'}${breakdown}) ${defender?.isAI ? `de ${defender.name}` : ''}`;
     }
   };
 
@@ -5200,7 +5286,9 @@ function renderRolledPoolBarIntoContainer(containerEl, rollObj, explodeCap, canF
       if (t) groupEl.appendChild(t);
     });
 
-    updateConfirmButtonRunningTotal(visibleList);
+    updateConfirmButtonRunningTotal(visibleList, false);
+    const runningHitsNow = visibleList.reduce((sum, d) => sum + d.hits, 0);
+    renderSkinBlocksWrap(runningHitsNow, true);
 
     visibleList.forEach(d => {
       const t = tokenMap.get(d.id);
@@ -5280,7 +5368,11 @@ function renderRolledPoolBarIntoContainer(containerEl, rollObj, explodeCap, canF
     const bonusDice = rollObj.dice.filter(d => d.isBonus);
     const visibleList = [...baseDice];
 
-    updateConfirmButtonRunningTotal([]);
+    updateConfirmButtonRunningTotal([], true);
+    if (skinWrapEl) {
+      skinWrapEl.innerHTML = '';
+      skinWrapEl.classList.add('hidden');
+    }
 
     // 1) Lanzar únicamente los dados iniciales
     baseDice.forEach((d, idx) => {
@@ -5339,6 +5431,7 @@ function renderRolledPoolBarIntoContainer(containerEl, rollObj, explodeCap, canF
         startFaceCycling(d, token, startFace, 480);
       }
     });
+    renderSkinBlocksWrap(prevHits.reduce((sum, d) => sum + d.hits, 0), false);
 
     const landRerollId = setTimeout(() => {
       if (!groupEl.isConnected) return;
@@ -5365,6 +5458,9 @@ function renderRolledPoolBarIntoContainer(containerEl, rollObj, explodeCap, canF
   missDice.forEach(d => {
     groupEl.appendChild(createTokenElement(d, false, d.value));
   });
+  const staticHits = rollObj.dice.reduce((sum, d) => sum + d.hits, 0);
+  renderSkinBlocksWrap(staticHits, false);
+  updateConfirmButtonRunningTotal(rollObj.dice, false);
 }
 
 function renderCombatView() {
@@ -5595,7 +5691,10 @@ function renderCombatView() {
     const incomingHits = state.combat.incomingAttackHits || 0;
     const atkTorsoKey = getPlayerTorsoElement(attacker, state.round);
     const hitsIconsHtml = incomingHits > 0 ? '💥'.repeat(incomingHits) : '0';
-    const totalBlocks = isRolled ? getTotalRollHits(state.combat.currentRoll) : 0;
+    const diceBlocks = isRolled ? getTotalRollHits(state.combat.currentRoll) : 0;
+    const skinBlocksUsed = isRolled ? Math.min(stats.skinBlock, Math.max(0, incomingHits - diceBlocks)) : 0;
+    const totalBlocks = diceBlocks + skinBlocksUsed;
+    const blocksBreakdown = skinBlocksUsed > 0 ? ` — ${diceBlocks} dados + ${skinBlocksUsed} Piel` : '';
 
     stage.innerHTML = `
       <div style="text-align:center;font-size:2.4rem;line-height:1.1;letter-spacing:0.25rem;margin-bottom:0.25rem;" title="${incomingHits} Impacto(s) de ${attacker.name}">
@@ -5625,7 +5724,7 @@ function renderCombatView() {
           </button>
         ` : `
           <button class="btn btn-primary btn-lg" id="btnConfirmDef">
-            ✅ Confirmar Defensa (${totalBlocks} Bloqueo${totalBlocks === 1 ? '' : 's'}) ${defender.isAI ? `de ${defender.name}` : ''}
+            ✅ Confirmar Defensa (${totalBlocks} Bloqueo${totalBlocks === 1 ? '' : 's'}${blocksBreakdown}) ${defender.isAI ? `de ${defender.name}` : ''}
           </button>
         `}
       </div>
@@ -5637,7 +5736,8 @@ function renderCombatView() {
         state.combat.currentRoll,
         stats.tailExplodeCap,
         canUseFreeReroll,
-        canUseGemReroll
+        canUseGemReroll,
+        stats.skinBlock
       );
       stage.querySelector('#btnConfirmDef').onclick = () => resolveDefenseResult(false);
     } else {
@@ -6622,6 +6722,12 @@ window.addEventListener('DOMContentLoaded', () => {
       if (aiBtn) {
         e.preventDefault();
         aiBtn.click();
+        return;
+      }
+      const disputePassBtn = document.querySelector('.btn-dispute-pass');
+      if (disputePassBtn) {
+        e.preventDefault();
+        disputePassBtn.click();
       }
     } else if (state.phase === 'COMBAT') {
       const confirmSelectors = [
