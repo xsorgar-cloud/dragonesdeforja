@@ -4,7 +4,11 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Dragones de Forja - Simulador del Juego de Mesa</title>
-  <link rel="stylesheet" href="styles.css" />
+  <link rel="stylesheet" href="styles.css?v=1.5" />
+  <link rel="preload" as="image" href="intro_dragon_fuego.png" />
+  <link rel="preload" as="image" href="intro_dragon_hielo.png" />
+  <link rel="preload" as="image" href="intro_dragon_rayo.png" />
+  <link rel="preload" as="image" href="intro_dragon_viento.png" />
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Cinzel:wght@600;700;900&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
@@ -353,59 +357,9 @@
           0.42 0.94 0.24 0 0.08
           0    0    0    1 0" />
       </filter>
-
-      <!-- Filtros de tinte elemental para la cabeza de dragón de inicio de partida -->
-      <filter id="elementHeadTint_fuego" color-interpolation-filters="sRGB">
-        <feComponentTransfer>
-          <feFuncR type="linear" slope="1.08" intercept="-0.05" />
-          <feFuncG type="linear" slope="1.08" intercept="-0.05" />
-          <feFuncB type="linear" slope="1.08" intercept="-0.05" />
-        </feComponentTransfer>
-        <feComponentTransfer>
-          <feFuncR type="table" tableValues="0 0.58 0.98 1" />
-          <feFuncG type="table" tableValues="0 0.12 0.50 0.97" />
-          <feFuncB type="table" tableValues="0 0.03 0.08 0.84" />
-        </feComponentTransfer>
-      </filter>
-      <filter id="elementHeadTint_hielo" color-interpolation-filters="sRGB">
-        <feComponentTransfer>
-          <feFuncR type="linear" slope="1.08" intercept="-0.05" />
-          <feFuncG type="linear" slope="1.08" intercept="-0.05" />
-          <feFuncB type="linear" slope="1.08" intercept="-0.05" />
-        </feComponentTransfer>
-        <feComponentTransfer>
-          <feFuncR type="table" tableValues="0 0.07 0.28 0.95" />
-          <feFuncG type="table" tableValues="0 0.36 0.78 0.99" />
-          <feFuncB type="table" tableValues="0 0.56 1 1" />
-        </feComponentTransfer>
-      </filter>
-      <filter id="elementHeadTint_rayo" color-interpolation-filters="sRGB">
-        <feComponentTransfer>
-          <feFuncR type="linear" slope="1.08" intercept="-0.05" />
-          <feFuncG type="linear" slope="1.08" intercept="-0.05" />
-          <feFuncB type="linear" slope="1.08" intercept="-0.05" />
-        </feComponentTransfer>
-        <feComponentTransfer>
-          <feFuncR type="table" tableValues="0 0.48 0.99 1" />
-          <feFuncG type="table" tableValues="0 0.45 0.94 1" />
-          <feFuncB type="table" tableValues="0 0.04 0.12 0.82" />
-        </feComponentTransfer>
-      </filter>
-      <filter id="elementHeadTint_viento" color-interpolation-filters="sRGB">
-        <feComponentTransfer>
-          <feFuncR type="linear" slope="1.08" intercept="-0.05" />
-          <feFuncG type="linear" slope="1.08" intercept="-0.05" />
-          <feFuncB type="linear" slope="1.08" intercept="-0.05" />
-        </feComponentTransfer>
-        <feComponentTransfer>
-          <feFuncR type="table" tableValues="0 0.06 0.28 0.92" />
-          <feFuncG type="table" tableValues="0 0.42 0.90 1" />
-          <feFuncB type="table" tableValues="0 0.24 0.50 0.95" />
-        </feComponentTransfer>
-      </filter>
     </defs>
   </svg>
 
-  <script src="game.js"></script>
+  <script src="game.js?v=1.5"></script>
 </body>
 </html>

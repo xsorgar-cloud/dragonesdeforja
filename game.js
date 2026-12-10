@@ -5089,7 +5089,7 @@ function launchElementTorsoIntroFx(quadEl, elementKey, delayMs, isBotWaiting) {
     dragonHeadEl.style.height = `${h}px`;
     dragonHeadEl.style.setProperty('--dh-flip', isRightColumn ? '-1' : '1');
     dragonHeadEl.style.setProperty('--dh-glow', glowByElement[filterKey]);
-    dragonHeadEl.innerHTML = `<img src="intro_dragon_head.png" alt="" class="element-intro-dragon-head-img" style="filter: url(#elementHeadTint_${filterKey});" />`;
+    dragonHeadEl.innerHTML = `<img src="intro_dragon_${filterKey}.png" alt="" class="element-intro-dragon-head-img" />`;
     quadEl.appendChild(dragonHeadEl);
 
     canvas = document.createElement('canvas');
@@ -7861,6 +7861,10 @@ window.addEventListener('DOMContentLoaded', () => {
     }
   });
 
+  ['fuego', 'hielo', 'rayo', 'viento'].forEach(k => {
+    const img = new Image();
+    img.src = `intro_dragon_${k}.png`;
+  });
   initEquippedCardHoverZoom();
   renderSetupScreen();
 });
