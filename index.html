@@ -15,7 +15,7 @@
     <div class="brand">
       <img src="insignia.png" alt="Dragones de Forja" class="brand-icon" />
       <div>
-        <h1>DRAGONES DE FORJA <small style="font-size: 0.65em; font-weight: 600;">v1.4</small></h1>
+        <h1>DRAGONES DE FORJA <small style="font-size: 0.65em; font-weight: 600;">v1.5</small></h1>
         <span class="subtitle">Simulador Oficial del Juego de Mesa</span>
       </div>
     </div>
@@ -352,6 +352,56 @@
           0.09 0.22 0.05 0 0
           0.42 0.94 0.24 0 0.08
           0    0    0    1 0" />
+      </filter>
+
+      <!-- Filtros de tinte elemental para la cabeza de dragón de inicio de partida -->
+      <filter id="elementHeadTint_fuego" color-interpolation-filters="sRGB">
+        <feComponentTransfer>
+          <feFuncR type="linear" slope="1.08" intercept="-0.05" />
+          <feFuncG type="linear" slope="1.08" intercept="-0.05" />
+          <feFuncB type="linear" slope="1.08" intercept="-0.05" />
+        </feComponentTransfer>
+        <feComponentTransfer>
+          <feFuncR type="table" tableValues="0 0.58 0.98 1" />
+          <feFuncG type="table" tableValues="0 0.12 0.50 0.97" />
+          <feFuncB type="table" tableValues="0 0.03 0.08 0.84" />
+        </feComponentTransfer>
+      </filter>
+      <filter id="elementHeadTint_hielo" color-interpolation-filters="sRGB">
+        <feComponentTransfer>
+          <feFuncR type="linear" slope="1.08" intercept="-0.05" />
+          <feFuncG type="linear" slope="1.08" intercept="-0.05" />
+          <feFuncB type="linear" slope="1.08" intercept="-0.05" />
+        </feComponentTransfer>
+        <feComponentTransfer>
+          <feFuncR type="table" tableValues="0 0.07 0.28 0.95" />
+          <feFuncG type="table" tableValues="0 0.36 0.78 0.99" />
+          <feFuncB type="table" tableValues="0 0.56 1 1" />
+        </feComponentTransfer>
+      </filter>
+      <filter id="elementHeadTint_rayo" color-interpolation-filters="sRGB">
+        <feComponentTransfer>
+          <feFuncR type="linear" slope="1.08" intercept="-0.05" />
+          <feFuncG type="linear" slope="1.08" intercept="-0.05" />
+          <feFuncB type="linear" slope="1.08" intercept="-0.05" />
+        </feComponentTransfer>
+        <feComponentTransfer>
+          <feFuncR type="table" tableValues="0 0.48 0.99 1" />
+          <feFuncG type="table" tableValues="0 0.45 0.94 1" />
+          <feFuncB type="table" tableValues="0 0.04 0.12 0.82" />
+        </feComponentTransfer>
+      </filter>
+      <filter id="elementHeadTint_viento" color-interpolation-filters="sRGB">
+        <feComponentTransfer>
+          <feFuncR type="linear" slope="1.08" intercept="-0.05" />
+          <feFuncG type="linear" slope="1.08" intercept="-0.05" />
+          <feFuncB type="linear" slope="1.08" intercept="-0.05" />
+        </feComponentTransfer>
+        <feComponentTransfer>
+          <feFuncR type="table" tableValues="0 0.06 0.28 0.92" />
+          <feFuncG type="table" tableValues="0 0.42 0.90 1" />
+          <feFuncB type="table" tableValues="0 0.24 0.50 0.95" />
+        </feComponentTransfer>
       </filter>
     </defs>
   </svg>

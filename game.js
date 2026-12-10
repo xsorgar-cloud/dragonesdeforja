@@ -3487,7 +3487,7 @@ function awardDuelVictory(winner, loser, winningNetDmg, loserHpLoss, isSimultane
   addLog(winMsg);
   resolveCombatBets(winner.id);
   finalizePlayerCombatSurvival();
-  const winFxLabel = `¡VICTORIA! ${reward.pb > 0 ? `+${reward.pb} <img src="botin.png" class="gem-icon" alt="Botín" /> ` : ''}${reward.gems > 0 ? `+${reward.gems} <img src="gema.png" class="gem-icon" alt="Gema" />` : ''}`.trim();
+  const winFxLabel = `${reward.pb > 0 ? `+${reward.pb} <img src="botin.png" class="gem-icon" alt="Botín" /> ` : ''}${reward.gems > 0 ? `+${reward.gems} <img src="gema.png" class="gem-icon" alt="Gema" />` : ''}`.trim();
   triggerQuadrantActionFx(winner.id, 'victory', winFxLabel);
   animateVictoryLootToWinnerTorso(winner.id, reward, state.combat?.betGemWinners || []);
 }
@@ -4342,7 +4342,7 @@ function clearActiveElementIntroFx() {
     try { fn(); } catch (_) {}
   });
   activeElementIntroCleanups = [];
-  document.querySelectorAll('.element-intro-fx-canvas').forEach(el => el.remove());
+  document.querySelectorAll('.element-intro-fx-canvas, .element-intro-dragon-head-wrap').forEach(el => el.remove());
   document.querySelectorAll('.player-quadrant.bot-intro-waiting').forEach(el => el.classList.remove('bot-intro-waiting'));
   document.querySelectorAll('.player-quadrant.intro-torso-badge-hidden').forEach(el => el.classList.remove('intro-torso-badge-hidden'));
   document.querySelectorAll('.quadrant-body.intro-torso-hidden').forEach(el => el.classList.remove('intro-torso-hidden'));
@@ -5048,6 +5048,7 @@ function launchElementTorsoIntroFx(quadEl, elementKey, delayMs, isBotWaiting) {
   let startTimer = null;
   let revealTimer = null;
   let canvas = null;
+  let dragonHeadEl = null;
 
   const cleanup = () => {
     cancelled = true;
@@ -5055,6 +5056,7 @@ function launchElementTorsoIntroFx(quadEl, elementKey, delayMs, isBotWaiting) {
     if (revealTimer) clearTimeout(revealTimer);
     if (rafId) cancelAnimationFrame(rafId);
     if (canvas && canvas.parentNode) canvas.remove();
+    if (dragonHeadEl && dragonHeadEl.parentNode) dragonHeadEl.remove();
     quadEl.classList.remove('bot-intro-waiting', 'intro-torso-badge-hidden');
     bodyEl.classList.remove('intro-torso-hidden');
   };
@@ -5070,6 +5072,25 @@ function launchElementTorsoIntroFx(quadEl, elementKey, delayMs, isBotWaiting) {
     const w = bodyEl.offsetWidth || 444;
     const h = bodyEl.offsetHeight || 326;
     const dpr = Math.min(window.devicePixelRatio || 1, 2);
+
+    // Cabeza de dragón rugiendo (3/4 PNG transparente) por delante del efecto elemental
+    const filterKey = ['fuego', 'hielo', 'rayo', 'viento'].includes(elementKey) ? elementKey : 'fuego';
+    const glowByElement = {
+      fuego: 'rgba(249, 115, 22, 0.95)',
+      hielo: 'rgba(56, 189, 248, 0.95)',
+      rayo: 'rgba(250, 204, 21, 0.95)',
+      viento: 'rgba(34, 197, 94, 0.95)'
+    };
+    const isRightColumn = quadEl.id === 'playerQuadrant_1' || quadEl.id === 'playerQuadrant_2';
+    dragonHeadEl = document.createElement('div');
+    dragonHeadEl.className = 'element-intro-dragon-head-wrap';
+    dragonHeadEl.style.top = `${bodyEl.offsetTop}px`;
+    dragonHeadEl.style.width = `${w}px`;
+    dragonHeadEl.style.height = `${h}px`;
+    dragonHeadEl.style.setProperty('--dh-flip', isRightColumn ? '-1' : '1');
+    dragonHeadEl.style.setProperty('--dh-glow', glowByElement[filterKey]);
+    dragonHeadEl.innerHTML = `<img src="intro_dragon_head.png" alt="" class="element-intro-dragon-head-img" style="filter: url(#elementHeadTint_${filterKey});" />`;
+    quadEl.appendChild(dragonHeadEl);
 
     canvas = document.createElement('canvas');
     canvas.className = 'element-intro-fx-canvas';
@@ -5119,6 +5140,7 @@ function launchElementTorsoIntroFx(quadEl, elementKey, delayMs, isBotWaiting) {
         rafId = requestAnimationFrame(tick);
       } else {
         if (canvas && canvas.parentNode) canvas.remove();
+        if (dragonHeadEl && dragonHeadEl.parentNode) dragonHeadEl.remove();
         bodyEl.classList.remove('intro-torso-hidden');
         quadEl.classList.remove('bot-intro-waiting', 'intro-torso-badge-hidden');
       }
@@ -6683,24 +6705,24 @@ function renderCombatView() {
       : '';
 
     stage.innerHTML = `
-      ${simCompareBanner}
+      <div class="combat-stage-impacts-slot">
+        ${simCompareBanner}
+      </div>
       <div id="unifiedPoolSlot">
         ${!isRolled ? renderVisualPoolSummary(atkStats.attackDicePool, atkStats.clawExplodeCap, defTorsoKey, selectedDiff) : ''}
       </div>
-      ${!isRolled ? `
-        <div class="difficulty-grid ${attacker.isAI ? 'ai-choosing-diff' : ''}">
-          <div class="diff-card ${selectedDiff === 'NORMAL' ? 'selected' : ''}" data-diff="NORMAL">
-            <h4>Normal (x1 Dados) ${attacker.isAI && selectedDiff === 'NORMAL' ? '🧠' : ''}</h4>
-            <p>Lanza <strong>${atkStats.attackDicePool.length} dados</strong>.</p>
-            <p>Éxito con <strong>4, 5 o 6</strong> (5 o 6 en desventaja).</p>
-          </div>
-          <div class="diff-card ${selectedDiff === 'HARD' ? 'selected' : ''}" data-diff="HARD">
-            <h4>Difícil (x2 Dados) ${attacker.isAI && selectedDiff === 'HARD' ? '🧠' : ''}</h4>
-            <p>Lanza <strong>${atkStats.attackDicePool.length * 2} dados</strong> (+1 por dado).</p>
-            <p>Éxito solo con <strong>6</strong> (desventaja falla siempre).</p>
-          </div>
+      <div class="difficulty-grid ${attacker.isAI ? 'ai-choosing-diff' : ''} ${isRolled ? 'combat-difficulty-placeholder' : ''}" ${isRolled ? 'aria-hidden="true"' : ''}>
+        <div class="diff-card ${selectedDiff === 'NORMAL' ? 'selected' : ''}" data-diff="NORMAL">
+          <h4>Normal (x1 Dados) ${attacker.isAI && selectedDiff === 'NORMAL' ? '🧠' : ''}</h4>
+          <p>Lanza <strong>${atkStats.attackDicePool.length} dados</strong>.</p>
+          <p>Éxito con <strong>4, 5 o 6</strong> (5 o 6 en desventaja).</p>
         </div>
-      ` : ''}
+        <div class="diff-card ${selectedDiff === 'HARD' ? 'selected' : ''}" data-diff="HARD">
+          <h4>Difícil (x2 Dados) ${attacker.isAI && selectedDiff === 'HARD' ? '🧠' : ''}</h4>
+          <p>Lanza <strong>${atkStats.attackDicePool.length * 2} dados</strong> (+1 por dado).</p>
+          <p>Éxito solo con <strong>6</strong> (desventaja falla siempre).</p>
+        </div>
+      </div>
       <div style="display:flex;justify-content:center;margin-top:0.4rem;">
         ${!isRolled ? `
           <button class="btn btn-primary btn-lg" id="btnAiRollAtk">
@@ -6746,26 +6768,24 @@ function renderCombatView() {
     const blocksBreakdown = skinBlocksUsed > 0 ? ` — ${diceBlocks} dados + ${skinBlocksUsed} Piel` : '';
 
     stage.innerHTML = `
-      <div style="text-align:center;font-size:2.4rem;line-height:1.1;letter-spacing:0.25rem;margin-bottom:0.25rem;" title="${incomingHits} Impacto(s) de ${attacker.name}">
-        ${hitsIconsHtml}
+      <div class="combat-stage-impacts-slot" title="${incomingHits} Impacto(s) de ${attacker.name}">
+        <div class="combat-stage-impacts-icons">${hitsIconsHtml}</div>
       </div>
       <div id="unifiedPoolSlot">
         ${!isRolled ? renderVisualPoolSummary(stats.defenseDicePool, stats.tailExplodeCap, atkTorsoKey, selectedDiff) : ''}
       </div>
-      ${!isRolled ? `
-        <div class="difficulty-grid ${defender.isAI ? 'ai-choosing-diff' : ''}">
-          <div class="diff-card ${selectedDiff === 'NORMAL' ? 'selected' : ''}" data-diff="NORMAL">
-            <h4>Normal (x1 Dados) ${defender.isAI && selectedDiff === 'NORMAL' ? '🧠' : ''}</h4>
-            <p>Lanza <strong>${stats.defenseDicePool.length} dados</strong>.</p>
-            <p>Bloquea con <strong>4, 5 o 6</strong> (5 o 6 en desventaja).</p>
-          </div>
-          <div class="diff-card ${selectedDiff === 'HARD' ? 'selected' : ''}" data-diff="HARD">
-            <h4>Difícil (x2 Dados) ${defender.isAI && selectedDiff === 'HARD' ? '🧠' : ''}</h4>
-            <p>Lanza <strong>${stats.defenseDicePool.length * 2} dados</strong>.</p>
-            <p>Bloquea solo con <strong>6</strong> (desventaja falla siempre).</p>
-          </div>
+      <div class="difficulty-grid ${defender.isAI ? 'ai-choosing-diff' : ''} ${isRolled ? 'combat-difficulty-placeholder' : ''}" ${isRolled ? 'aria-hidden="true"' : ''}>
+        <div class="diff-card ${selectedDiff === 'NORMAL' ? 'selected' : ''}" data-diff="NORMAL">
+          <h4>Normal (x1 Dados) ${defender.isAI && selectedDiff === 'NORMAL' ? '🧠' : ''}</h4>
+          <p>Lanza <strong>${stats.defenseDicePool.length} dados</strong>.</p>
+          <p>Bloquea con <strong>4, 5 o 6</strong> (5 o 6 en desventaja).</p>
         </div>
-      ` : ''}
+        <div class="diff-card ${selectedDiff === 'HARD' ? 'selected' : ''}" data-diff="HARD">
+          <h4>Difícil (x2 Dados) ${defender.isAI && selectedDiff === 'HARD' ? '🧠' : ''}</h4>
+          <p>Lanza <strong>${stats.defenseDicePool.length * 2} dados</strong>.</p>
+          <p>Bloquea solo con <strong>6</strong> (desventaja falla siempre).</p>
+        </div>
+      </div>
       <div style="display:flex;justify-content:center;margin-top:0.4rem;">
         ${!isRolled ? `
           <button class="btn btn-primary btn-lg" id="btnAiRollDef">
