@@ -6941,6 +6941,41 @@ function renderCombatView() {
     stage.prepend(assaultBanner);
   }
 
+  // Flecha en la esquina del combatStage apuntando en diagonal hacia el torso del jugador que lanza los dados
+  const isDiceRollingStep =
+    step === 'CHOOSE_ATK_DIFF' ||
+    step === 'ATK_ROLLED' ||
+    step === 'CHOOSE_DEF_DIFF' ||
+    step === 'DEF_ROLLED';
+  if (isDiceRollingStep) {
+    const rollingActorIdx = (step === 'CHOOSE_ATK_DIFF' || step === 'ATK_ROLLED') ? atkIdx : defIdx;
+    const cornerByPlayerIdx = [
+      'corner-top-left',     // J1 (arriba izquierda)
+      'corner-top-right',    // J2 (arriba derecha)
+      'corner-bottom-right', // J3 (abajo derecha)
+      'corner-bottom-left'   // J4 (abajo izquierda)
+    ];
+    const cornerCls = cornerByPlayerIdx[rollingActorIdx];
+    if (cornerCls) {
+      const actorTheme = getPlayerTheme(rollingActorIdx);
+      const actorName = state.players[rollingActorIdx]?.name || actorTheme.label;
+      const arrowEl = document.createElement('div');
+      arrowEl.className = `combat-stage-turn-arrow ${cornerCls}`;
+      arrowEl.style.setProperty('--arrow-color', actorTheme.hex);
+      arrowEl.title = `Tirada de dados de ${actorName}`;
+      arrowEl.innerHTML = `
+        <svg viewBox="0 0 48 48" class="combat-stage-turn-arrow-svg" aria-hidden="true">
+          <path d="M6 19 H26 V10 L44 24 L26 38 V29 H6 Z"
+                fill="${actorTheme.hex}"
+                stroke="#fff7ed"
+                stroke-width="2.5"
+                stroke-linejoin="round" />
+        </svg>
+      `;
+      stage.appendChild(arrowEl);
+    }
+  }
+
   if (step === 'CHOOSE_ATK_DIFF' || step === 'CHOOSE_DEF_DIFF') {
     const actorForDiceIdx = step === 'CHOOSE_ATK_DIFF' ? atkIdx : defIdx;
     const activeDiff = state.combat.selectedDiff || 'NORMAL';

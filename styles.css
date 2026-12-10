@@ -2419,6 +2419,61 @@ body.show-card-effects .part-card-rel-tag {
   z-index: 1;
 }
 
+.combat-stage > .combat-stage-turn-arrow {
+  position: absolute;
+  z-index: 6;
+  width: 48px;
+  height: 48px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  pointer-events: none;
+  transform: rotate(var(--arrow-deg, 0deg));
+}
+
+.combat-stage > .combat-stage-turn-arrow.corner-top-left {
+  top: 8px;
+  left: 8px;
+  --arrow-deg: -135deg;
+}
+
+.combat-stage > .combat-stage-turn-arrow.corner-top-right {
+  top: 8px;
+  right: 8px;
+  --arrow-deg: -45deg;
+}
+
+.combat-stage > .combat-stage-turn-arrow.corner-bottom-right {
+  bottom: 8px;
+  right: 8px;
+  --arrow-deg: 45deg;
+}
+
+.combat-stage > .combat-stage-turn-arrow.corner-bottom-left {
+  bottom: 8px;
+  left: 8px;
+  --arrow-deg: 135deg;
+}
+
+@keyframes combatCornerArrowPulse {
+  0%, 100% {
+    transform: translateX(0px) scale(1);
+    opacity: 0.92;
+  }
+  50% {
+    transform: translateX(5px) scale(1.08);
+    opacity: 1;
+  }
+}
+
+.combat-stage-turn-arrow-svg {
+  width: 42px;
+  height: 42px;
+  display: block;
+  filter: drop-shadow(0 0 8px var(--arrow-color, #f59e0b)) drop-shadow(0 2px 4px rgba(0, 0, 0, 0.9));
+  animation: combatCornerArrowPulse 1.15s ease-in-out infinite;
+}
+
 .assault-stage-banner {
   display: flex;
   justify-content: center;
